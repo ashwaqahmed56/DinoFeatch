@@ -9,7 +9,6 @@ the desktop shell and calls the exact same media_downloader engine.
 """
 import os
 import queue
-import shutil
 import subprocess
 import sys
 import threading
@@ -59,9 +58,18 @@ DIM = "#8497b3"
 RED = "#ff5a7a"
 AMB = "#ffc043"
 
-PLATFORMS = [("youtube", "YOUTUBE"), ("instagram", "INSTAGRAM"), ("facebook", "FACEBOOK")]
-QUALITIES = [("128", "128 kbps  //  small"), ("192", "192 kbps  //  recommended"),
-             ("256", "256 kbps"), ("320", "320 kbps  //  best")]
+PLATFORMS = [
+    ("auto", "AUTO"),
+    ("youtube", "YOUTUBE"),
+    ("instagram", "INSTAGRAM"),
+    ("facebook", "FACEBOOK"),
+]
+QUALITIES = [
+    ("128", "128 kbps  //  small"),
+    ("192", "192 kbps  //  recommended"),
+    ("256", "256 kbps"),
+    ("320", "320 kbps  //  best"),
+]
 
 FONT = ("Consolas", 11)
 FONT_SM = ("Consolas", 10)
@@ -73,12 +81,20 @@ def resource_path(*parts) -> str:
     return os.path.join(base, *parts)
 
 
-def open_folder(path: str) -> None:
-    """Open a folder in the system file browser."""
+def open_folder(path: str, select_file: str | None = None) -> None:
+    """Open a folder in the system file browser, optionally selecting a file on Windows."""
     try:
         os.makedirs(path, exist_ok=True)
         if sys.platform == "win32":
-            os.startfile(path)  # noqa: S606
+            if select_file and os.path.exists(select_file):
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(select_file)])
+            else:
+                os.startfile(path)  # noqa: S606
+        elif sys.platform == "darwin":
+            if select_file and os.path.exists(select_file):
+                subprocess.Popen(["open", "-R", select_file])
+            else:
+                subprocess.Popen(["open", path])
         else:
             subprocess.Popen(["xdg-open", path])
     except Exception as exc:
@@ -110,16 +126,16 @@ class DinoFetchApp:
         self.root = root
         self.events = queue.Queue()
         self.busy = False
-        self.platform = "youtube"
+        self.platform = "auto"
         self.mode = "video"
         self._pct = 0.0
+        self._lib_items: list[tuple[str, str | None]] = []
 
         root.title(f"{APP_NAME} v{VERSION}")
         root.configure(bg=BG)
         self._center(root, 1380, 820)
         root.minsize(900, 640)
 
-        # crisp text on scaled displays: one Tk font pixel per screen pixel
         try:
             root.tk.call("tk", "scaling", root.winfo_fpixels("1i") / 72.0)
         except Exception:
@@ -159,22 +175,22 @@ class DinoFetchApp:
                         selectbackground=PANEL2, selectforeground=TXT)
         style.map("TCombobox", fieldbackground=[("readonly", PANEL2)],
                   foreground=[("readonly", TXT)], bordercolor=[("focus", GRN)])
-        root_listbox = self.root.option_add("*TCombobox*Listbox.background", PANEL)
+        self.root.option_add("*TCombobox*Listbox.background", PANEL)
         self.root.option_add("*TCombobox*Listbox.foreground", TXT)
         self.root.option_add("*TCombobox*Listbox.selectBackground", GRN)
         self.root.option_add("*TCombobox*Listbox.selectForeground", "#04120a")
-        del root_listbox
 
     def _panel(self, parent, **kw) -> tk.Frame:
         return tk.Frame(parent, bg=kw.pop("bg", PANEL), highlightbackground=LINE,
                         highlightthickness=1, bd=0, **kw)
 
-    def _label(self, parent, text, color=DIM, font=FONT_SM, padx=0, pady=0, **kw) -> tk.Label:
-        """Label that packs itself; callers may re-pack it to tweak options."""
+    def _label(self, parent, text, color=DIM, font=FONT_SM, padx=0, pady=0,
+               pack=True, **kw) -> tk.Label:
         lab = tk.Label(parent, text=text, bg=kw.pop("bg", PANEL), fg=color,
                        font=font, anchor=kw.pop("anchor", "w"),
                        justify=kw.pop("justify", "left"))
-        lab.pack(fill="x", padx=padx, pady=pady, **kw)
+        if pack:
+            lab.pack(fill="x", padx=padx, pady=pady, **kw)
         return lab
 
     def _button(self, parent, text, command, **kw):
@@ -203,9 +219,13 @@ class DinoFetchApp:
                  font=FONT_B).pack(side="left", padx=(8, 16))
         tk.Label(row, text=f"./dinofetch --v{VERSION}", bg=PANEL,
                  fg="#ffffff", font=FONT_B).pack(side="left")
-        self._label(head, f"engine yt-dlp   ·   ffmpeg {'yes' if FFMPEG_EXE else 'no'}"
-                          f"   ·   out mp4|mp3",
-                    color=DIM).pack(fill="x", padx=18, pady=(0, 14))
+        self._label(
+            head,
+            f"engine yt-dlp   ·   ffmpeg {'yes' if FFMPEG_EXE else 'no'}   ·   out mp4|mp3",
+            color=DIM,
+            padx=18,
+            pady=(0, 14),
+        )
 
         # ---- two columns: controls left, activity + library right ----
         cols = tk.Frame(wrap, bg=BG)
@@ -214,7 +234,7 @@ class DinoFetchApp:
 
         left = self._panel(cols)
         left.pack(side="left", fill="y")
-        left.pack_propagate(False)          # width is driven by the layout code
+        left.pack_propagate(False)
         right = self._panel(cols)
         right.pack(side="left", fill="both", expand=True)
         self.left_panel, self.right_panel = left, right
@@ -229,17 +249,17 @@ class DinoFetchApp:
         targets.pack(fill="x")
         self.tgt_buttons = {}
         for idx, (key, label) in enumerate(PLATFORMS):
-            btn = self._button(targets, label, lambda k=key: self.set_platform(k), font=FONT)
-            btn.pack(side="left", fill="x", expand=True, padx=(0 if idx == 0 else 8, 0))
+            btn = self._button(targets, label, lambda k=key: self.set_platform(k), font=FONT_SM)
+            btn.pack(side="left", fill="x", expand=True, padx=(0 if idx == 0 else 6, 0))
             self.tgt_buttons[key] = btn
-        self.set_platform("youtube")
+        self.set_platform("auto")
 
         self._label(body, "> paste_url", pady=(18, 6))
         self.url_var = tk.StringVar()
         self.url = tk.Entry(body, textvariable=self.url_var, bg="#02040a", fg="#ffffff",
-                           insertbackground=GRN, relief="flat", bd=0,
-                           highlightthickness=1, highlightbackground=LINE,
-                           highlightcolor=GRN, font=FONT)
+                            insertbackground=GRN, relief="flat", bd=0,
+                            highlightthickness=1, highlightbackground=LINE,
+                            highlightcolor=GRN, font=FONT)
         self.url.pack(fill="x", ipady=12, padx=2)
         self.url.bind("<Return>", lambda _e: self.start())
 
@@ -278,8 +298,7 @@ class DinoFetchApp:
                                  font=FONT_B, width=6, anchor="e")
         self.bar_text.pack(side="left", padx=(10, 0))
 
-        self.status = self._label(body, "awaiting input_", color=DIM, font=FONT)
-        self.status.pack(fill="x", pady=(12, 0))
+        self.status = self._label(body, "awaiting input_", color=DIM, font=FONT, pady=(12, 0))
 
         # ============ RIGHT: activity, save location, library ============
         self._label(right, "[2] ACTIVITY", color=CYN, font=FONT_B, padx=20, pady=(16, 10))
@@ -315,7 +334,8 @@ class DinoFetchApp:
         # library
         lib_head = tk.Frame(rbody, bg=PANEL)
         lib_head.pack(fill="x", pady=(16, 8))
-        self._label(lib_head, "[3] SAVED FILES", color=CYN, font=FONT_B).pack(side="left")
+        self._label(lib_head, "[3] SAVED FILES", color=CYN, font=FONT_B,
+                    pack=False).pack(side="left")
         self._button(lib_head, "[refresh]", self.refresh_library,
                      font=FONT_SM).pack(side="right")
 
@@ -331,14 +351,12 @@ class DinoFetchApp:
         scroll.pack(side="right", fill="y")
         self.library.pack(side="left", fill="both", expand=True)
         self.library.bind("<Double-Button-1>", lambda _e: self.open_item())
-        tk.Label(rbody, text="double-click a file to open its folder",
+        tk.Label(rbody, text="double-click a file to reveal it in Explorer",
                  bg=PANEL, fg=DIM, font=FONT_SM, anchor="w").pack(fill="x", pady=(6, 0))
 
-        # keep the long status/path text wrapped to the real column width
-        for panel in (left, right):
-            panel.bind("<Configure>",
-                       lambda e, p=panel: self._rewrap(p.winfo_width()),
-                       add="+")
+        # keep the long status/path text wrapped to its own column width
+        left.bind("<Configure>", lambda e: self._rewrap_widget(self.status, e.width), add="+")
+        right.bind("<Configure>", lambda e: self._rewrap_widget(self.path_label, e.width), add="+")
         self.root.after(60, lambda: self._resize_columns(_Evt(cols)))
 
         tk.Label(wrap, text=f"{APP_NAME.lower()} v{VERSION}   //   ready",
@@ -349,14 +367,14 @@ class DinoFetchApp:
         total = event.widget.winfo_width()
         if total <= 1:
             return
-        self.left_panel.configure(width=max(420, int(total * 0.52)))
-        self._rewrap(self.left_panel.winfo_width())
+        left_w = max(420, int(total * 0.52))
+        self.left_panel.configure(width=left_w)
+        self._rewrap_widget(self.status, left_w)
+        self._rewrap_widget(self.path_label, max(320, total - left_w))
 
-    def _rewrap(self, width: int):
-        """Long Windows paths must wrap, not stretch the layout."""
-        width = max(200, width - 60)
-        self.status.configure(wraplength=width)
-        self.path_label.configure(wraplength=width)
+    @staticmethod
+    def _rewrap_widget(label: tk.Label, panel_width: int):
+        label.configure(wraplength=max(200, panel_width - 60))
 
     # ---------- state ----------
     def set_platform(self, key: str):
@@ -374,8 +392,7 @@ class DinoFetchApp:
             btn.configure(bg=GRN if on else PANEL2,
                           fg="#04120a" if on else DIM,
                           highlightbackground=GRN if on else LINE)
-        audio = mode == "audio"
-        if audio:
+        if mode == "audio":
             self.qlbl.pack(fill="x", pady=(16, 6), before=self.go_btn)
             self.quality.pack(fill="x", padx=2, pady=(0, 2), before=self.go_btn)
         else:
@@ -394,7 +411,10 @@ class DinoFetchApp:
 
         platform = self.platform
         detected = detect_platform(url)
-        if detected != "unknown" and detected != platform:
+        if platform == "auto":
+            target_desc = detected if detected != "unknown" else "youtube (fallback)"
+            self.write(f"> auto-detected target: {target_desc}")
+        elif detected != "unknown" and detected != platform:
             self.write(f"> url looks like {detected}, using {platform}")
         quality = QUALITIES[self.quality.current()][0] if self.mode == "audio" else "192"
 
@@ -408,18 +428,19 @@ class DinoFetchApp:
 
     def refresh_library(self):
         self.library.delete(0, "end")
-        total = 0
+        self._lib_items.clear()
+        libs = list_downloads()
         for platform in ("youtube", "instagram", "facebook"):
-            files = list_downloads().get(platform, [])
+            files = libs.get(platform, [])
             self.library.insert("end", f"{platform.upper()}  —  {len(files)} file(s)"
-                                        f"   ·   {os.path.join(BASE_DIR, platform)}")
+                                       f"   ·   {os.path.join(BASE_DIR, platform)}")
+            self._lib_items.append((platform, None))
             if not files:
                 self.library.insert("end", "      (nothing saved yet)")
+                self._lib_items.append((platform, None))
             for item in reversed(files[-50:]):
-                total += 1
                 self.library.insert("end", f"      {item['name']}   [{item['size_mb']} MB]")
-        if not total:
-            self.library.insert("end", "No downloads yet — your files will appear here.")
+                self._lib_items.append((platform, item["name"]))
 
     def open_library(self):
         open_folder(BASE_DIR)
@@ -430,16 +451,19 @@ class DinoFetchApp:
         self.set_status(f"copied to clipboard :: {BASE_DIR}", CYN)
 
     def open_item(self):
-        """Double-click a file row: reveal it in Explorer."""
+        """Double-click a file row: reveal it in the system file browser."""
         sel = self.library.curselection()
         if not sel:
             return self.open_library()
-        text = self.library.get(sel[0]).strip()
-        name = text.lstrip("-• ").strip()
-        for platform in PLATFORM_FOLDERS:
-            folder = PLATFORM_FOLDERS[platform]
-            if os.path.exists(os.path.join(folder, name)):
-                return open_folder(folder)
+        idx = sel[0]
+        if 0 <= idx < len(self._lib_items):
+            platform, name = self._lib_items[idx]
+            folder = PLATFORM_FOLDERS.get(platform, BASE_DIR)
+            if name:
+                target = os.path.join(folder, name)
+                if os.path.exists(target):
+                    return open_folder(folder, select_file=target)
+            return open_folder(folder)
         self.open_library()
 
     # ---------- worker events ----------
@@ -469,17 +493,18 @@ class DinoFetchApp:
         self.busy = False
         self.go_btn.configure(state="normal", bg=GRN, fg="#04120a", cursor="hand2")
         if not result.get("success"):
-            error = (result.get("error") or "error")[:100]
-            self.set_status(f"[FAIL] {error}", RED)
-            self.write("ERR: " + error)
+            full_error = result.get("error") or "error"
+            self.set_status(f"[FAIL] {full_error[:140]}", RED)
+            self.write("ERR: " + full_error)
             return
 
         self.set_progress(100)
         files = result.get("files") or []
         if files:
             path = files[0]
-            self.set_status(f"[OK] saved  →  {path}", GRN)
-            self.write("+ " + path)
+            self.set_status(f"[OK] saved  ->  {path}", GRN)
+            for f in files:
+                self.write("+ " + f)
         else:
             self.set_status("[OK] done", GRN)
         self.path_label.configure(text=result.get("folder") or BASE_DIR)

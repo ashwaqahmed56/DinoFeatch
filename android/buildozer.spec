@@ -9,39 +9,33 @@ package.name = dinofetch
 # (str) Package domain (needed for android/ios packaging)
 package.domain = org.dinofetch
 
-# (str) Source code where the main.py live (the workflow copies the shared
-# python files + templates/ + static/ in here before building)
+# (str) Source code where main.py lives (staged by android/prepare_android.py)
 source.dir = .
 
-# (str) File extensions to include — the web UI is not Python
+# (str) File extensions to include — the web UI + icons + Python code
 source.include_exts = py,html,js,webmanifest,png,ico,css,json
 
 # (str) Application versioning (method 1)
 version = 2.0
 
+# (str) App icon
+icon.filename = static/icons/icon-512.png
+
 # (list) Application requirements
-#   python3 + flask  -> python-for-android automatically picks the `webview`
-#                       bootstrap (native WebView, no Kivy/SDL needed)
-#   Everything below must be a pure-python wheel: p4a can pip-install those,
-#   anything with a C extension needs a slow NDK recipe instead.
-#   yt-dlp declares its deps as extras, and p4a does not install extras, so the
-#   runtime deps are listed explicitly here (without them yt-dlp cannot open a
-#   single connection). Left out on purpose: brotli and pycryptodomex (compiled
-#   only) - yt-dlp has pure-python fallbacks for both.
-requirements = python3,openssl,pyjnius,flask,yt-dlp,certifi,urllib3,requests,mutagen
+#   python3 + flask -> python-for-android picks the `webview` bootstrap.
+#   yt-dlp-ejs + websockets + pycryptodome enable full yt-dlp JS/HLS support.
+#   ffmpeg + qjs native binaries are packaged via android.add_libs_arm64_v8a.
+requirements = python3,openssl,pyjnius,flask,yt-dlp,yt-dlp-ejs,certifi,urllib3,requests,mutagen,websockets,pycryptodome
 
-# optional: add `ffmpeg` to the line above for mp3 conversion + 1080p merging.
-# It makes the build much longer (ffmpeg is compiled from source).
-
-# (str) Supported orientation (one of landscape, sensorLandscape, portrait or all)
+# (str) Supported orientation
 orientation = portrait
 
 # (list) Permissions
-android.permissions = INTERNET,ACCESS_NETWORK_STATE
+# WRITE/READ_EXTERNAL_STORAGE are used only on Android 7-9; Android 10+ uses MediaStore.Downloads.
+android.permissions = INTERNET,ACCESS_NETWORK_STATE,WAKE_LOCK,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE
 
-# (str) Presplash background color (for android toolchain)
-# (str) Presplash animation using Lottie format.
-#presplash_lottie = ''
+# (bool) Keep screen/CPU awake while DinoFetch is open for downloads
+android.wakelock = True
 
 # (bool) Indicate if the application should be fullscreen or not
 fullscreen = 0
@@ -50,55 +44,44 @@ fullscreen = 0
 # Android specific section
 #
 
-# (int) Target Android API, should be as high as possible.
+# (int) Target Android API
 android.api = 34
 
-# (int) Minimum API your APK / AAB will support.
+# (int) Minimum API your APK will support
 android.minapi = 24
 
 # (str) Android NDK version to use
 android.ndk = 25b
 
-# (int) Android NDK API to use.
+# (int) Android NDK API to use
 android.ndk_api = 24
 
-# (str) Android SDK directory (if empty, it will be automatically downloaded.)
-#android.sdk_path =
-
-# (str) ANT directory (if empty, it will be automatically downloaded.)
-#android.ant_path =
-
-# (bool) If True, then skip trying to update the Android sdk
-# This can be useful to avoid excess Internet downloads or save time
-# when an update is due and you just want to test/build your package
+# (bool) Skip updating Android SDK
 android.skip_update = False
 
-# (bool) If True, then automatically accept SDK license
-# agreements. This is intended for automation only.
+# (bool) Automatically accept SDK licenses
 android.accept_sdk_license = True
 
-# (str) The Android arch to build for, choices: armeabi-v7a, arm64-v8a, x86, x86_64
-# arm64-v8a covers every phone made in the last ~8 years and halves build time.
+# (str) Target CPU architecture (covers modern Android phones)
 android.archs = arm64-v8a
 
-# (bool) enables Android auto backup feature (Android API >=23)
+# (bool) Enable Android auto backup
 android.allow_backup = True
 
-# (str) Presplash background color (for android toolchain)
-# (str) Fetch the GTK theme
-# This allows to use custom fonts, icons and etc...
-# android.presplash_color = #04060c
+# (list) Native binaries (libffmpeg.so, libffprobe.so, libffmpeg.zip.so, libqjs.so)
+android.add_libs_arm64_v8a = libs/arm64-v8a/*.so
 
-# (str) Screen orientation
-# (str) Icon / presplash
-# NOTE: buildozer copies icon.png / presplash.png from source.include_exts
+# (str) Release artifact format
 android.release_artifact = apk
 
 #
 # Python for android (p4a) specific section
 #
 
-# (str) The Android arch to build for
+# (str) Use develop branch for Python 3.14 + Flask/Markupsafe recipe fixes
+p4a.branch = develop
+
+# (str) Native WebView bootstrap
 p4a.bootstrap = webview
 
 # (int) Port the WebView loads — must match android/main.py
@@ -109,12 +92,12 @@ p4a.port = 5000
 #
 [buildozer]
 
-# (int) Log level (0 = error only, 1 = info, 2 = debug (with command output))
+# (int) Log level (0 = error only, 1 = info, 2 = debug)
 log_level = 2
 
-# (int) Display warning if buildozer is run as root (0 = False, 1 = True)
+# (int) Suppress root warning in CI/containers
 warn_on_root = 0
 
-# (str) Path to build artifact storage, absolute or relative to spec file
+# (str) Build artifact storage
 build_dir = ./.buildozer
 bin_dir = ./bin

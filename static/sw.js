@@ -1,5 +1,5 @@
-/* DinoFetch PWA service worker — app shell offline, API/files always network */
-const CACHE = 'dinofetch-v1';
+/* DinoFetch PWA service worker — network-first shell, never cache API/files */
+const CACHE = 'dinofetch-v2';
 const SHELL = [
   '/',
   '/static/manifest.webmanifest',
@@ -22,18 +22,16 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  // never cache API or media files — always go to network
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/files/')) return;
   e.respondWith(
-    caches.match(e.request).then((hit) => {
-      const net = fetch(e.request).then((res) => {
+    fetch(e.request)
+      .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }
         return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
+      })
+      .catch(() => caches.match(e.request))
   );
 });

@@ -1,10 +1,7 @@
 """
-DinoFetch — download YouTube / Instagram / Facebook as MP4 or MP3.
+DinoFetch — Flask web server for phone browser (WiFi LAN) and Android WebView APK.
 
-Run the packaged build :  DinoFetch.exe
-Run from source        :  python app.py
-
-Opens in your browser; on the same WiFi your phone can open http://<pc-ip>:<port>.
+Run from source : python app.py
 """
 import os
 import socket
@@ -13,13 +10,22 @@ import threading
 import uuid
 import webbrowser
 
-from flask import Flask, request, jsonify, render_template, send_from_directory, abort
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 
-from media_downloader import download, list_downloads, PLATFORM_FOLDERS, detect_platform
+from media_downloader import (
+    BASE_DIR,
+    FFMPEG_EXE,
+    PLATFORM_FOLDERS,
+    detect_platform,
+    download,
+    is_android,
+    list_downloads,
+)
 
 APP_NAME = "DinoFetch"
 VERSION = "2.0"
 PREFERRED_PORT = 5000
+MAX_FINISHED_JOBS = 100
 
 
 def _find_web_root() -> str:
@@ -49,7 +55,16 @@ app = Flask(
     static_folder=os.path.join(WEB_ROOT, "static"),
 )
 
-jobs = {}  # job_id -> {status, progress, result, url, platform, mode}
+jobs: dict[str, dict] = {}
+jobs_lock = threading.Lock()
+
+
+def _prune_jobs_locked() -> None:
+    finished = [jid for jid, j in jobs.items() if j.get("status") in ("done", "error")]
+    excess = len(finished) - MAX_FINISHED_JOBS
+    if excess > 0:
+        for jid in finished[:excess]:
+            jobs.pop(jid, None)
 
 
 def get_lan_ip():
@@ -64,7 +79,7 @@ def get_lan_ip():
 
 
 def pick_port(start: int = PREFERRED_PORT) -> int:
-    """First free TCP port at or after `start` (exe may outlive a stale run)."""
+    """First free TCP port at or after `start`."""
     for port in range(start, start + 20):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -77,7 +92,6 @@ def pick_port(start: int = PREFERRED_PORT) -> int:
 
 
 # Minimal page used only if the UI assets did not make it into a build.
-# Same dark terminal look, same API — just without the library/brand sections.
 FALLBACK_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>dinofetch://v2.0</title>
@@ -99,6 +113,7 @@ border-radius:8px;padding:11px;font-weight:bold;cursor:pointer}
 .exec{margin-top:14px;width:100%;font-family:inherit;font-size:15px;font-weight:bold;cursor:pointer;
 color:#04120a;background:linear-gradient(90deg,var(--grn),var(--cyn));border:0;border-radius:8px;
 padding:14px}
+.exec:disabled{opacity:.5;cursor:wait}
 .pok{color:var(--grn);font-weight:bold}.perr{color:var(--red);font-weight:bold}
 </style></head><body><div class="sec">
 <div><span style="color:var(--grn)">root@dinofetch:~$</span> <b>./dinofetch</b></div>
@@ -112,25 +127,34 @@ padding:14px}
 <p id="out" style="margin-top:12px;font-size:12px"></p>
 </div>
 <script>
-let mode='video',bV=document.getElementById('bV'),bA=document.getElementById('bA');
+let mode='video',bV=document.getElementById('bV'),bA=document.getElementById('bA'),
+    go=document.getElementById('go'),out=document.getElementById('out');
 bV.onclick=()=>{mode='video';bV.classList.add('on');bA.classList.remove('on')};
 bA.onclick=()=>{mode='audio';bA.classList.add('on');bV.classList.remove('on')};
+function setOut(cls,text){out.textContent='';const s=document.createElement('span');
+  if(cls)s.className=cls;s.textContent=text;out.appendChild(s);}
 document.getElementById('f').onsubmit=async e=>{
   e.preventDefault();
-  const url=document.getElementById('url').value.trim(),out=document.getElementById('out');
-  if(!url){out.innerHTML='<span class="perr">ERR: empty_url</span>';return}
-  out.textContent='> fetching...';
-  const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({url,mode,platform:'auto'})});
-  const d=await r.json();
-  if(d.error){out.innerHTML='<span class="perr">ERR: '+d.error+'</span>';return}
-  const t=setInterval(async()=>{
-    const s=await (await fetch('/api/status/'+d.job_id)).json();
-    out.textContent='> '+s.status+' '+(s.filename||'');
-    if(s.status==='done'){clearInterval(t);out.innerHTML='<span class="pok">[OK] done</span>'}
-    if(s.status==='error'){clearInterval(t);
-      out.innerHTML='<span class="perr">[FAIL] '+((s.result&&s.result.error)||'error')+'</span>'}
-  },1500);
+  const url=document.getElementById('url').value.trim();
+  if(!url){setOut('perr','ERR: empty_url');return}
+  go.disabled=true;setOut('','> fetching...');
+  try{
+    const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url,mode,platform:'auto'})});
+    const d=await r.json();
+    if(!r.ok||d.error){setOut('perr','ERR: '+(d.error||r.status));go.disabled=false;return}
+    const t=setInterval(async()=>{
+      try{
+        const sr=await fetch('/api/status/'+d.job_id);
+        const s=await sr.json();
+        if(!sr.ok){clearInterval(t);go.disabled=false;setOut('perr','[FAIL] '+(s.error||sr.status));return}
+        setOut('', '> '+s.status+' '+(s.filename||''));
+        if(s.status==='done'){clearInterval(t);go.disabled=false;setOut('pok','[OK] done')}
+        if(s.status==='error'){clearInterval(t);go.disabled=false;
+          setOut('perr','[FAIL] '+((s.result&&s.result.error)||'error'))}
+      }catch(err){clearInterval(t);go.disabled=false;setOut('perr','[FAIL] '+err.message)}
+    },1500);
+  }catch(err){go.disabled=false;setOut('perr','ERR: '+err.message)}
 };
 </script></body></html>"""
 
@@ -145,58 +169,121 @@ def index():
 
 @app.route("/sw.js")
 def service_worker():
-    # served from root so its scope covers the whole app
     resp = send_from_directory(app.static_folder, "sw.js")
     resp.headers["Service-Worker-Allowed"] = "/"
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
+@app.route("/api/health")
+def api_health():
+    return jsonify({"ok": True, "version": VERSION})
+
+
+@app.route("/api/info")
+def api_info():
+    android = is_android()
+    return jsonify({
+        "app": APP_NAME,
+        "version": VERSION,
+        "android": android,
+        "ffmpeg": bool(FFMPEG_EXE),
+        "save_location": "Download/DinoFetch" if android else BASE_DIR,
+    })
+
+
 @app.route("/api/download", methods=["POST"])
 def api_download():
-    data = request.get_json(force=True)
-    url = (data.get("url") or "").strip()
-    platform = (data.get("platform") or "auto").lower()
-    mode = (data.get("mode") or "video").lower()
-    quality = str(data.get("quality") or "192")
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request body"}), 400
+
+    url = str(data.get("url") or "").strip()
+    platform = str(data.get("platform") or "auto").strip().lower()
+    mode = str(data.get("mode") or "video").strip().lower()
+    quality = str(data.get("quality") or "192").strip()
 
     if not url:
         return jsonify({"error": "Paste a link first"}), 400
-    if platform == "auto":
+    if platform == "auto" or platform not in PLATFORM_FOLDERS:
         platform = detect_platform(url)
         if platform == "unknown":
             platform = "youtube"
     if mode not in ("audio", "video"):
         mode = "video"
+    if quality not in ("128", "192", "256", "320", "best"):
+        quality = "192"
+
+    start = end = None
+    for key in ("start", "end"):
+        raw = data.get(key)
+        if raw not in (None, ""):
+            try:
+                val = int(raw)
+                if val < 1:
+                    raise ValueError
+                if key == "start":
+                    start = val
+                else:
+                    end = val
+            except (TypeError, ValueError):
+                return jsonify({"error": f"Invalid {key} index"}), 400
 
     job_id = uuid.uuid4().hex[:8]
-    jobs[job_id] = {"status": "starting", "progress": 0, "url": url,
-                    "platform": platform, "mode": mode, "result": None}
+    with jobs_lock:
+        _prune_jobs_locked()
+        jobs[job_id] = {
+            "status": "starting",
+            "progress": 0,
+            "url": url,
+            "platform": platform,
+            "mode": mode,
+            "filename": "",
+            "result": None,
+        }
 
     def progress_cb(ev):
-        j = jobs.get(job_id)
-        if not j:
-            return
-        if ev.get("status") == "downloading":
-            j["status"] = "downloading"
-            if ev.get("percent") is not None:
-                j["progress"] = ev["percent"]
-            j["filename"] = ev.get("filename", "")
-        elif ev.get("status") == "processing":
-            j["status"] = "processing"
-            j["progress"] = 100
+        with jobs_lock:
+            j = jobs.get(job_id)
+            if not j:
+                return
+            if ev.get("status") == "downloading":
+                j["status"] = "downloading"
+                if ev.get("percent") is not None:
+                    j["progress"] = ev["percent"]
+                if ev.get("filename"):
+                    j["filename"] = ev["filename"]
+            elif ev.get("status") == "processing":
+                j["status"] = "processing"
+                j["progress"] = 100
+                if ev.get("filename"):
+                    j["filename"] = ev["filename"]
 
     def worker():
         try:
-            jobs[job_id]["status"] = "downloading"
-            res = download(url, platform=platform, mode=mode, quality=quality,
-                           progress_callback=progress_cb, quiet=True)
-            jobs[job_id]["result"] = res
-            jobs[job_id]["status"] = "done" if res["success"] else "error"
-            jobs[job_id]["progress"] = 100
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["status"] = "downloading"
+            res = download(
+                url,
+                platform=platform,
+                mode=mode,
+                quality=quality,
+                start=start,
+                end=end,
+                progress_callback=progress_cb,
+                quiet=True,
+            )
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["result"] = res
+                    jobs[job_id]["status"] = "done" if res.get("success") else "error"
+                    jobs[job_id]["progress"] = 100
         except Exception as e:
-            jobs[job_id]["status"] = "error"
-            jobs[job_id]["result"] = {"success": False, "error": str(e)}
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["status"] = "error"
+                    jobs[job_id]["result"] = {"success": False, "error": str(e)}
 
     threading.Thread(target=worker, daemon=True).start()
     return jsonify({"job_id": job_id, "platform": platform, "mode": mode})
@@ -204,14 +291,19 @@ def api_download():
 
 @app.route("/api/status/<job_id>")
 def api_status(job_id):
-    j = jobs.get(job_id)
-    if not j:
-        return jsonify({"error": "unknown job"}), 404
-    out = {"status": j["status"], "progress": j.get("progress", 0),
-           "platform": j.get("platform"), "mode": j.get("mode"),
-           "filename": j.get("filename", "")}
-    if j["status"] in ("done", "error"):
-        out["result"] = j.get("result")
+    with jobs_lock:
+        j = jobs.get(job_id)
+        if not j:
+            return jsonify({"error": "unknown job"}), 404
+        out = {
+            "status": j["status"],
+            "progress": j.get("progress", 0),
+            "platform": j.get("platform"),
+            "mode": j.get("mode"),
+            "filename": j.get("filename", ""),
+        }
+        if j["status"] in ("done", "error"):
+            out["result"] = j.get("result")
     return jsonify(out)
 
 
@@ -220,12 +312,34 @@ def api_library():
     return jsonify(list_downloads())
 
 
+@app.route("/api/export/<platform>/<path:filename>", methods=["POST"])
+def api_export(platform, filename):
+    folder = PLATFORM_FOLDERS.get(platform)
+    if not folder:
+        return jsonify({"error": "unknown platform"}), 404
+    folder_real = os.path.realpath(folder)
+    target = os.path.realpath(os.path.join(folder_real, filename))
+    if not (target.startswith(folder_real + os.sep) and os.path.isfile(target)):
+        return jsonify({"error": "file not found"}), 404
+    if not is_android():
+        return jsonify({"exported": False, "url": f"/files/{platform}/{filename}?dl=1"})
+    try:
+        from android_storage import export_to_public_downloads
+
+        res = export_to_public_downloads(target, platform)
+        status_code = 200 if res.get("exported") else 500
+        return jsonify(res), status_code
+    except Exception as exc:
+        return jsonify({"exported": False, "error": str(exc)}), 500
+
+
 @app.route("/files/<platform>/<path:filename>")
 def serve_file(platform, filename):
     folder = PLATFORM_FOLDERS.get(platform)
     if not folder:
         abort(404)
-    return send_from_directory(folder, filename, as_attachment=False)
+    as_dl = request.args.get("dl") == "1"
+    return send_from_directory(folder, filename, as_attachment=as_dl)
 
 
 def main(open_browser: bool = True):
@@ -238,9 +352,9 @@ def main(open_browser: bool = True):
     print("=" * 60)
     print(f"  {APP_NAME} v{VERSION}")
     print("=" * 60)
-    print(f"  On this PC        : {local}")
+    print(f"  On this PC          : {local}")
     print(f"  On phone (same WiFi): http://{get_lan_ip()}:{port}")
-    print("  Saving to         : " + os.path.dirname(next(iter(PLATFORM_FOLDERS.values()))))
+    print("  Saving to           : " + os.path.dirname(next(iter(PLATFORM_FOLDERS.values()))))
     print("=" * 60)
     print("  Close this window or press Ctrl+C to stop.")
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)

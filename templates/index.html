@@ -37,7 +37,7 @@ body{
 @keyframes blink{50%{opacity:.35}}
 .ps1{color:var(--grn);font-weight:bold}
 .cmd{color:#fff;font-weight:bold}
-.ver{color:var(--dim);font-size:12px;margin-top:6px}
+.ver{color:var(--dim);font-size:12px;margin-top:6px;line-height:1.5}
 .ver b{color:var(--cyn)}
 /* sections */
 .sec{border:1px solid var(--line);background:rgba(10,15,26,.92);border-radius:10px;margin-top:12px;overflow:hidden}
@@ -45,13 +45,14 @@ body{
   font-size:12px;letter-spacing:1px;background:rgba(0,229,255,.04)}
 .sec-b{padding:14px}
 /* target select */
-.targets{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-.tgt{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:12px 4px;
+.targets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media (max-width:440px){.targets{grid-template-columns:1fr 1fr}}
+.tgt{border:1px solid var(--line);background:var(--panel2);border-radius:8px;padding:10px 4px;
   text-align:center;cursor:pointer;transition:.15s;user-select:none}
 .tgt:hover{border-color:var(--cyn)}
 .tgt.on{border-color:var(--grn);background:rgba(0,255,136,.08);box-shadow:inset 0 0 18px rgba(0,255,136,.08)}
 .tgt .id{display:block;font-size:11px;color:var(--dim)}
-.tgt .nm{display:block;font-weight:bold;margin-top:4px;font-size:13px}
+.tgt .nm{display:block;font-weight:bold;margin-top:4px;font-size:12px}
 .tgt.on .nm{color:var(--grn)}
 /* inputs */
 .lbl{display:block;font-size:12px;color:var(--dim);margin:12px 0 6px}
@@ -73,20 +74,23 @@ select.in{appearance:none}
 .term{display:none;margin-top:12px;background:#02040a;border:1px solid var(--line);
   border-radius:8px;padding:12px;font-size:12.5px;line-height:1.7}
 .pbar{color:var(--grn);word-break:break-all}
-.pline{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pline{color:var(--dim);word-break:break-word}
 .pok{color:var(--grn);font-weight:bold}
 .perr{color:var(--red);font-weight:bold}
+.pamb{color:var(--amb);font-weight:bold}
 /* library */
 .f{border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;
   display:flex;align-items:center;gap:10px;background:var(--panel2)}
-.f .tag{font-size:10px;font-weight:bold;padding:3px 7px;border-radius:5px;flex-shrink:0}
-.tag.mp3{background:rgba(0,255,136,.15);color:var(--grn);border:1px solid rgba(0,255,136,.4)}
-.tag.mp4{background:rgba(0,229,255,.12);color:var(--cyn);border:1px solid rgba(0,229,255,.4)}
+.f .tag{font-size:10px;font-weight:bold;padding:3px 7px;border-radius:5px;flex-shrink:0;text-transform:uppercase}
+.tag.mp3,.tag.m4a{background:rgba(0,255,136,.15);color:var(--grn);border:1px solid rgba(0,255,136,.4)}
+.tag.mp4,.tag.webm{background:rgba(0,229,255,.12);color:var(--cyn);border:1px solid rgba(0,229,255,.4)}
 .f .nm{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .f .sz{display:block;font-size:10px;color:var(--dim)}
-.f a{color:var(--grn);text-decoration:none;border:1px solid var(--grn);border-radius:6px;
-  padding:6px 10px;font-size:12px;font-weight:bold;flex-shrink:0}
-.f a:hover{background:var(--grn);color:#04120a}
+.f a,.f button.getbtn{color:var(--grn);text-decoration:none;border:1px solid var(--grn);border-radius:6px;
+  padding:6px 10px;font-size:12px;font-weight:bold;flex-shrink:0;background:transparent;
+  font-family:inherit;cursor:pointer}
+.f a:hover,.f button.getbtn:hover{background:var(--grn);color:#04120a}
+.f button.getbtn:disabled{opacity:.5;cursor:wait}
 .libh{font-size:13px;color:#fff;margin:14px 2px 8px}
 .libh span{color:var(--dim);font-size:11px}
 .empty{color:var(--dim);font-size:12px;margin:0 2px 8px}
@@ -102,23 +106,24 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
 
   <div class="boot">
     <div class="row1"><span class="led"></span><span class="ps1">root@dinofetch:~$</span><span class="cmd">./dinofetch --v2.0</span></div>
-    <div class="ver">engine <b>yt-dlp</b> Â· targets <b>youtube|instagram|facebook</b> Â· out <b>mp4|mp3</b> Â· status <b style="color:var(--grn)">ONLINE</b></div>
+    <div class="ver" id="sysinfo">engine <b>yt-dlp</b> · targets <b>youtube|instagram|facebook</b> · out <b>mp4|mp3</b> · status <b style="color:var(--grn)">ONLINE</b></div>
   </div>
 
   <div class="sec">
     <div class="sec-h">[1] SELECT TARGET</div>
     <div class="sec-b">
       <div class="targets">
-        <div class="tgt on" data-p="youtube"><span class="id">[01]</span><span class="nm">YOUTUBE</span></div>
+        <div class="tgt on" data-p="auto"><span class="id">[00]</span><span class="nm">AUTO</span></div>
+        <div class="tgt" data-p="youtube"><span class="id">[01]</span><span class="nm">YOUTUBE</span></div>
         <div class="tgt" data-p="instagram"><span class="id">[02]</span><span class="nm">INSTAGRAM</span></div>
         <div class="tgt" data-p="facebook"><span class="id">[03]</span><span class="nm">FACEBOOK</span></div>
       </div>
       <span class="lbl">paste_url</span>
-      <input id="url" class="in" placeholder="https://...">
+      <input id="url" class="in" placeholder="https://..." autocomplete="off" autocapitalize="off" spellcheck="false">
       <span class="lbl">mode</span>
       <div class="seg">
-        <button id="bVideo" class="on">--mode=video</button>
-        <button id="bAudio">--mode=audio</button>
+        <button id="bVideo" class="on" type="button">--mode=video</button>
+        <button id="bAudio" type="button">--mode=audio</button>
       </div>
       <span class="lbl" id="qlbl">bitrate</span>
       <select id="quality" class="in" style="margin-top:8px">
@@ -127,7 +132,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
         <option value="256">256 kbps</option>
         <option value="320">320 kbps // max</option>
       </select>
-      <button class="exec" id="go">$ execute --download</button>
+      <button class="exec" id="go" type="button">$ execute --download</button>
       <div class="term" id="term"><div class="pline" id="tline">awaiting input_</div><div class="pbar" id="tbar"></div></div>
     </div>
   </div>
@@ -137,14 +142,14 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
     <div class="sec-b" id="lib"></div>
   </div>
 
-  <div class="note">paths â†’ <b>downloads/youtube</b> Â· <b>downloads/instagram</b> Â· <b>downloads/facebook</b><br>
-  auth â†’ private reels may need <b>--cookies cookies.txt</b> via terminal.</div>
+  <div class="note" id="notebox">paths → <b>downloads/youtube</b> · <b>downloads/instagram</b> · <b>downloads/facebook</b><br>
+  auth → private reels may need <b>--cookies cookies.txt</b> via terminal.</div>
 
   <footer>dinofetch v2.0 // stable <span class="cur"></span></footer>
 </div>
 
 <script>
-let platform='youtube', mode='video';
+let platform='auto', mode='video', isAndroid=false, pollTimer=null;
 document.querySelectorAll('.tgt').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tgt').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); platform=t.dataset.p;
@@ -157,50 +162,220 @@ function setMode(m){mode=m;
 }
 bV.onclick=()=>setMode('video'); bA.onclick=()=>setMode('audio'); setMode('video');
 
-const go=document.getElementById('go'), term=document.getElementById('term'),
-      tline=document.getElementById('tline'), tbar=document.getElementById('tbar');
-function renderBar(p){const n=20,f=Math.round(p/100*n);return '['+'â–ˆ'.repeat(f)+'â–‘'.repeat(n-f)+'] '+Math.round(p)+'%';}
+const urlInput=document.getElementById('url'), go=document.getElementById('go'),
+      term=document.getElementById('term'), tline=document.getElementById('tline'),
+      tbar=document.getElementById('tbar');
 
-go.onclick=async()=>{
-  const url=document.getElementById('url').value.trim();
-  if(!url){tline.textContent='ERR: empty_url';term.style.display='block';return}
+function renderBar(p){
+  const clamped=Math.max(0,Math.min(100,Number(p)||0));
+  const n=20,f=Math.round(clamped/100*n);
+  return '['+'█'.repeat(f)+'░'.repeat(n-f)+'] '+Math.round(clamped)+'%';
+}
+
+function setTermLine(cls, text){
+  tline.textContent='';
+  if(!cls){tline.textContent=text;return;}
+  const sp=document.createElement('span');
+  sp.className=cls;
+  sp.textContent=text;
+  tline.appendChild(sp);
+}
+
+async function startDownload(){
+  const url=urlInput.value.trim();
+  if(!url){term.style.display='block';setTermLine('perr','ERR: empty_url — paste a link first');return;}
+  if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
   go.disabled=true; term.style.display='block';
-  tline.textContent='> fetching :: '+url.slice(0,60); tbar.textContent='[â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘â–‘] 0%';
-  const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({url,platform,mode,quality:q.value})});
-  const d=await r.json();
-  if(d.error){tline.innerHTML='<span class="perr">ERR: '+d.error+'</span>';go.disabled=false;return}
-  poll(d.job_id);
-};
-async function poll(id){
-  const t=setInterval(async()=>{
-    const r=await fetch('/api/status/'+id); const j=await r.json();
-    const p=j.progress||0;
-    tbar.textContent=renderBar(p);
-    if(j.filename) tline.textContent='> '+j.filename.slice(0,70);
-    if(j.status==='done'){clearInterval(t);go.disabled=false;
-      tline.innerHTML='<span class="pok">[OK] done</span>'; loadLib();}
-    if(j.status==='error'){clearInterval(t);go.disabled=false;
-      tline.innerHTML='<span class="perr">[FAIL] '+(j.result&&j.result.error||'error').slice(0,120)+'</span>';}
+  setTermLine('','> fetching :: '+url.slice(0,60));
+  tbar.textContent=renderBar(0);
+  try{
+    const r=await fetch('/api/download',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url,platform,mode,quality:q.value})
+    });
+    let d={};
+    try{d=await r.json();}catch(_e){d={error:'Server returned HTTP '+r.status};}
+    if(!r.ok||d.error){
+      setTermLine('perr','ERR: '+(d.error||('HTTP '+r.status)));
+      go.disabled=false;
+      return;
+    }
+    poll(d.job_id);
+  }catch(err){
+    setTermLine('perr','ERR: '+(err.message||'network error'));
+    go.disabled=false;
+  }
+}
+
+go.onclick=startDownload;
+urlInput.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();if(!go.disabled)startDownload();}});
+
+function poll(id){
+  pollTimer=setInterval(async()=>{
+    try{
+      const r=await fetch('/api/status/'+encodeURIComponent(id));
+      let j={};
+      try{j=await r.json();}catch(_e){j={error:'HTTP '+r.status};}
+      if(!r.ok){
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+        setTermLine('perr','[FAIL] '+(j.error||('HTTP '+r.status)));
+        return;
+      }
+      const p=j.progress||0;
+      tbar.textContent=renderBar(p);
+      if(j.status==='processing'){
+        setTermLine('pamb','> processing (converting / merging)...');
+      }else if(j.filename){
+        setTermLine('','> '+j.filename.slice(0,70));
+      }
+      if(j.status==='done'){
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+        const res=j.result||{};
+        if(res.public_folder){
+          setTermLine('pok','[OK] saved to '+res.public_folder+(res.export_warning?' ('+res.export_warning+')':''));
+        }else{
+          setTermLine('pok','[OK] done');
+        }
+        loadLib();
+      }else if(j.status==='error'){
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+        const err=(j.result&&j.result.error)||'download failed';
+        setTermLine('perr','[FAIL] '+String(err).slice(0,180));
+      }
+    }catch(err){
+      clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+      setTermLine('perr','[FAIL] '+(err.message||'connection lost'));
+    }
   },1200);
 }
-async function loadLib(){
-  const r=await fetch('/api/library'); const lib=await r.json();
-  let h='';
-  for(const p of ['youtube','instagram','facebook']){
-    const files=lib[p]||[];
-    h+=`<div class="libh">~/downloads/${p} <span>(${files.length} files)</span></div>`;
-    if(!files.length) h+=`<div class="empty">-- empty --</div>`;
-    files.slice().reverse().slice(0,20).forEach(f=>{
-      const ext=f.name.split('.').pop().toLowerCase();
-      h+=`<div class="f"><span class="tag ${ext}">${ext}</span><div class="nm">${f.name}<span class="sz">${f.size_mb} MB</span></div><a href="/files/${p}/${encodeURIComponent(f.name)}" download>GET</a></div>`;
-    });
+
+async function exportToAndroid(p, name, btn){
+  btn.disabled=true;
+  const orig=btn.textContent;
+  btn.textContent='...';
+  term.style.display='block';
+  try{
+    const r=await fetch('/api/export/'+encodeURIComponent(p)+'/'+encodeURIComponent(name),{method:'POST'});
+    const d=await r.json();
+    if(r.ok&&d.exported){
+      setTermLine('pok','[OK] saved to '+d.location);
+      btn.textContent='SAVED';
+    }else{
+      setTermLine('perr','[FAIL] '+(d.error||('HTTP '+r.status)));
+      btn.textContent=orig;
+    }
+  }catch(err){
+    setTermLine('perr','[FAIL] '+(err.message||'export failed'));
+    btn.textContent=orig;
+  }finally{
+    setTimeout(()=>{btn.disabled=false;if(btn.textContent==='SAVED')btn.textContent=orig;},1800);
   }
-  document.getElementById('lib').innerHTML=h;
 }
+
+async function loadLib(){
+  const root=document.getElementById('lib');
+  try{
+    const r=await fetch('/api/library');
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const lib=await r.json();
+    root.textContent='';
+    for(const p of ['youtube','instagram','facebook']){
+      const files=lib[p]||[];
+      const hd=document.createElement('div');
+      hd.className='libh';
+      hd.appendChild(document.createTextNode('~/downloads/'+p+' '));
+      const cnt=document.createElement('span');
+      cnt.textContent='('+files.length+' files)';
+      hd.appendChild(cnt);
+      root.appendChild(hd);
+
+      if(!files.length){
+        const em=document.createElement('div');
+        em.className='empty';
+        em.textContent='-- empty --';
+        root.appendChild(em);
+        continue;
+      }
+
+      files.slice().reverse().slice(0,20).forEach(f=>{
+        const ext=(f.name.split('.').pop()||'file').toLowerCase();
+        const row=document.createElement('div');
+        row.className='f';
+
+        const tag=document.createElement('span');
+        tag.className='tag '+ext;
+        tag.textContent=ext;
+
+        const nm=document.createElement('div');
+        nm.className='nm';
+        nm.appendChild(document.createTextNode(f.name));
+        const sz=document.createElement('span');
+        sz.className='sz';
+        sz.textContent=f.size_mb+' MB';
+        nm.appendChild(sz);
+
+        row.appendChild(tag);
+        row.appendChild(nm);
+
+        if(isAndroid){
+          const btn=document.createElement('button');
+          btn.type='button';
+          btn.className='getbtn';
+          btn.textContent='SAVE';
+          btn.onclick=()=>exportToAndroid(p,f.name,btn);
+          row.appendChild(btn);
+        }else{
+          const a=document.createElement('a');
+          a.href='/files/'+encodeURIComponent(p)+'/'+encodeURIComponent(f.name)+'?dl=1';
+          a.setAttribute('download',f.name);
+          a.textContent='GET';
+          row.appendChild(a);
+        }
+        root.appendChild(row);
+      });
+    }
+  }catch(err){
+    root.textContent='';
+    const em=document.createElement('div');
+    em.className='empty';
+    em.textContent='ERR: could not load library ('+(err.message||err)+')';
+    root.appendChild(em);
+  }
+}
+
+async function init(){
+  try{
+    const r=await fetch('/api/info');
+    if(r.ok){
+      const info=await r.json();
+      isAndroid=Boolean(info.android);
+      const sys=document.getElementById('sysinfo');
+      sys.textContent='';
+      const add=(t,b)=>{
+        if(b){const el=document.createElement('b');el.textContent=t;sys.appendChild(el);}
+        else sys.appendChild(document.createTextNode(t));
+      };
+      add('engine '); add('yt-dlp',true);
+      add(' · ffmpeg '); add(info.ffmpeg?'yes':'no',true);
+      add(' · out '); add(info.ffmpeg?'mp4|mp3':'mp4|m4a',true);
+      add(' · status ');
+      const st=document.createElement('b');
+      st.style.color='var(--grn)';
+      st.textContent=isAndroid?'ANDROID':'ONLINE';
+      sys.appendChild(st);
+
+      const note=document.getElementById('notebox');
+      if(isAndroid){
+        note.innerHTML='android downloads → <b>Download/DinoFetch/youtube</b> · <b>instagram</b> · <b>facebook</b><br>files export automatically to your phone\'s Downloads folder (tap <b>SAVE</b> to re-export).';
+      }
+    }
+  }catch(_e){}
+  loadLib();
+}
+
 document.getElementById('refresh').onclick=loadLib;
-loadLib();
-// PWA: register service worker (app shell works offline; downloads need connection)
+init();
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 }

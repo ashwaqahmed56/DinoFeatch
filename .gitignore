@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+downloads/
+.venv/
+*.exe
+*.apk
+*.aab
+.buildozer/
+android/.buildozer/
+android/bin/
+android/libs/
+cookies.txt
+.pytest_cache/

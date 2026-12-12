@@ -1,0 +1,466 @@
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from unittest import mock
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+ANDROID_DIR = os.path.join(ROOT, "android")
+if ANDROID_DIR not in sys.path:
+    sys.path.insert(0, ANDROID_DIR)
+
+import android_storage
+import app as flask_module
+import media_downloader
+
+
+def test_detect_platform_and_short_name():
+    assert media_downloader.detect_platform("https://youtu.be/abc") == "youtube"
+    assert media_downloader.detect_platform("https://music.youtube.com/watch?v=1") == "youtube"
+    assert media_downloader.detect_platform("https://www.instagram.com/reel/xyz/") == "instagram"
+    assert media_downloader.detect_platform("https://fb.watch/xyz/") == "facebook"
+    assert media_downloader.detect_platform("https://example.com/v.mp4") == "unknown"
+
+    cleaned = media_downloader.short_name('  100% Real: <Video>? "Test"  ', "id1")
+    assert cleaned == "100% Real Video Test"
+    assert media_downloader.short_name("///", "fallback_id") == "fallback_id"
+
+
+def test_download_empty_and_missing_cookies(tmp_path):
+    res_empty = media_downloader.download("   ", output_base=str(tmp_path), quiet=True)
+    assert res_empty["success"] is False
+
+    res_cookie = media_downloader.download(
+        "https://youtu.be/abc",
+        output_base=str(tmp_path),
+        cookies=f'"{tmp_path / "missing_cookies.txt"}"',
+        quiet=True,
+    )
+    assert res_cookie["success"] is False
+    assert "Cookies file not found" in res_cookie["error"]
+
+
+def test_failed_download_does_not_return_existing_files(tmp_path):
+    """Regression: existing files in folder must never make a failed download report success."""
+    yt_dir = tmp_path / "youtube"
+    yt_dir.mkdir(parents=True)
+    old_file = yt_dir / "old_video.mp4"
+    old_file.write_bytes(b"old-bytes")
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+            self.params = dict(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            self.opts["logger"].error("ERROR: Sign in to confirm you're not a bot")
+            return None
+
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeYDL):
+        res = media_downloader.download(
+            "https://youtu.be/fail123",
+            mode="video",
+            output_base=str(tmp_path),
+            quiet=True,
+        )
+
+    assert res["success"] is False
+    assert "Sign in to confirm you're not a bot" in res["error"]
+    assert "files" not in res
+
+
+def test_single_video_escapes_percent_and_tracks_overwrite(tmp_path):
+    yt_dir = tmp_path / "youtube"
+    yt_dir.mkdir(parents=True)
+    existing = yt_dir / "100% Real Title.mp4"
+    existing.write_bytes(b"old")
+    old_mtime = time.time() - 60
+    os.utime(existing, (old_mtime, old_mtime))
+
+    captured_opts = {}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            captured_opts.update(opts)
+            self.params = dict(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {"id": "vid1", "title": "100% Real Title"}
+
+        def process_ie_result(self, info, download=True):
+            captured_opts["mutated_outtmpl"] = self.params["outtmpl"]["default"]
+            existing.write_bytes(b"new-overwritten-video")
+            for hook in self.params["progress_hooks"]:
+                hook({"status": "finished", "filename": str(existing)})
+
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeYDL):
+        res = media_downloader.download(
+            "https://youtu.be/vid1",
+            mode="video",
+            output_base=str(tmp_path),
+            quiet=True,
+        )
+
+    assert res["success"] is True
+    assert res["files"] == [os.path.abspath(str(existing))]
+    assert "100%% Real Title.%(ext)s" in captured_opts["mutated_outtmpl"]
+    assert captured_opts["noplaylist"] is True
+    assert captured_opts["ignoreerrors"] is False
+
+
+def test_playlist_options_and_single_extract(tmp_path):
+    yt_dir = tmp_path / "youtube"
+    yt_dir.mkdir(parents=True)
+    captured = {"extract_calls": 0, "download_calls": 0, "process_calls": 0}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            captured["opts"] = opts
+            self.params = dict(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            captured["extract_calls"] += 1
+            return {"_type": "playlist", "title": "My Playlist", "entries": []}
+
+        def process_ie_result(self, info, download=True):
+            captured["process_calls"] += 1
+            out = yt_dir / "001 - Track.mp3"
+            out.write_bytes(b"mp3")
+
+        def download(self, urls):
+            captured["download_calls"] += 1
+
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeYDL):
+        res = media_downloader.download(
+            "https://www.youtube.com/watch?v=abc&list=PL123",
+            mode="audio",
+            start=1,
+            end=3,
+            output_base=str(tmp_path),
+            quiet=True,
+        )
+
+    assert res["success"] is True
+    assert captured["opts"]["noplaylist"] is False
+    assert captured["opts"]["ignoreerrors"] is True
+    assert captured["extract_calls"] == 1
+    assert captured["process_calls"] == 1
+    assert captured["download_calls"] == 0
+
+
+def test_list_downloads_includes_webm_and_sorts_by_mtime(tmp_path):
+    yt_dir = tmp_path / "youtube"
+    ig_dir = tmp_path / "instagram"
+    fb_dir = tmp_path / "facebook"
+    for d in (yt_dir, ig_dir, fb_dir):
+        d.mkdir(parents=True)
+
+    f1 = yt_dir / "z_older.webm"
+    f2 = yt_dir / "a_newer.mp4"
+    f1.write_bytes(b"1234")
+    f2.write_bytes(b"123456")
+    t_now = time.time()
+    os.utime(f1, (t_now - 100, t_now - 100))
+    os.utime(f2, (t_now, t_now))
+
+    with mock.patch.dict(
+        media_downloader.PLATFORM_FOLDERS,
+        {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+        clear=True,
+    ):
+        libs = media_downloader.list_downloads()
+
+    names = [x["name"] for x in libs["youtube"]]
+    assert names == ["z_older.webm", "a_newer.mp4"]
+
+
+def test_web_app_routes_and_safety(tmp_path):
+    yt_dir = tmp_path / "youtube"
+    ig_dir = tmp_path / "instagram"
+    fb_dir = tmp_path / "facebook"
+    for d in (yt_dir, ig_dir, fb_dir):
+        d.mkdir(parents=True)
+    sample = yt_dir / "hello.mp4"
+    sample.write_bytes(b"video-data")
+
+    with mock.patch.dict(
+        media_downloader.PLATFORM_FOLDERS,
+        {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+        clear=True,
+    ), mock.patch.dict(
+        flask_module.PLATFORM_FOLDERS,
+        {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+        clear=True,
+    ):
+        client = flask_module.app.test_client()
+
+        home = client.get("/")
+        assert home.status_code == 200
+        html = home.get_data(as_text=True)
+        for bad in ("Â·", "â†’", "â–ˆ", "â–‘"):
+            assert bad not in html
+
+        sw = client.get("/sw.js")
+        assert sw.status_code == 200
+        assert sw.headers.get("Service-Worker-Allowed") == "/"
+
+        info = client.get("/api/info")
+        assert info.status_code == 200
+        assert info.get_json()["version"] == "2.0"
+
+        bad_json = client.post("/api/download", data="not-json", content_type="application/json")
+        assert bad_json.status_code == 400
+
+        bad_list = client.post("/api/download", json=[1, 2, 3])
+        assert bad_list.status_code == 400
+
+        empty_url = client.post("/api/download", json={"url": ""})
+        assert empty_url.status_code == 400
+
+        unknown_job = client.get("/api/status/deadbeef")
+        assert unknown_job.status_code == 404
+
+        traversal = client.post("/api/export/youtube/../secret")
+        assert traversal.status_code == 404
+
+        dl_file = client.get("/files/youtube/hello.mp4?dl=1")
+        assert dl_file.status_code == 200
+        assert "attachment" in dl_file.headers.get("Content-Disposition", "")
+
+
+def test_web_ui_js_syntax():
+    html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
+    m = re.search(r"<script>(.*?)</script>", html, re.S)
+    assert m is not None
+    p = subprocess.run(
+        ["node", "--input-type=commonjs", "-c"],
+        input=m.group(1),
+        text=True,
+        capture_output=True,
+    )
+    assert p.returncode == 0, p.stderr
+    sw_p = subprocess.run(
+        ["node", "--check", os.path.join(ROOT, "static", "sw.js")],
+        text=True,
+        capture_output=True,
+    )
+    assert sw_p.returncode == 0, sw_p.stderr
+    manifest = json.load(open(os.path.join(ROOT, "static", "manifest.webmanifest"), encoding="utf-8"))
+    assert manifest["short_name"] == "DinoFetch"
+
+
+def test_android_mediastore_export_api29_and_legacy(tmp_path):
+    src = tmp_path / "clip.mp4"
+    src.write_bytes(b"0123456789" * 100)
+
+    # Mock pyjnius for API 29+ (MediaStore.Downloads)
+    written = bytearray()
+
+    class FakeOutStream:
+        def write(self, b):
+            written.extend(b)
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+
+    class FakeUri:
+        def toString(self):
+            return "content://media/external/downloads/42"
+
+    class FakeResolver:
+        def __init__(self):
+            self.updates = []
+
+        def insert(self, uri, values):
+            return FakeUri()
+
+        def openOutputStream(self, uri):
+            return FakeOutStream()
+
+        def update(self, uri, values, where, args):
+            self.updates.append(dict(values.items))
+
+        def delete(self, uri, where, args):
+            pass
+
+    class FakeContentValues:
+        def __init__(self):
+            self.items = {}
+
+        def put(self, k, v):
+            self.items[k] = v
+
+    resolver = FakeResolver()
+
+    class FakeContext:
+        def getContentResolver(self):
+            return resolver
+
+    class FakeActivity:
+        def getApplicationContext(self):
+            return FakeContext()
+
+    fake_jnius = types.SimpleNamespace()
+
+    def autoclass(name):
+        if name == "org.kivy.android.PythonActivity":
+            return types.SimpleNamespace(mActivity=FakeActivity())
+        if name == "android.os.Build$VERSION":
+            return types.SimpleNamespace(SDK_INT=34)
+        if name == "android.os.Build$VERSION_CODES":
+            return types.SimpleNamespace(Q=29)
+        if name == "android.os.Environment":
+            return types.SimpleNamespace(
+                DIRECTORY_DOWNLOADS="Download",
+                getExternalStoragePublicDirectory=lambda _d: types.SimpleNamespace(
+                    getAbsolutePath=lambda: str(tmp_path / "legacy_dl")
+                ),
+            )
+        if name == "java.lang.Integer":
+            return lambda v: int(v)
+        if name == "android.content.ContentValues":
+            return FakeContentValues
+        if name == "android.provider.MediaStore$Downloads":
+            return types.SimpleNamespace(EXTERNAL_CONTENT_URI="content://downloads")
+        if name == "android.provider.MediaStore$MediaColumns":
+            return types.SimpleNamespace(
+                DISPLAY_NAME="_display_name",
+                MIME_TYPE="mime_type",
+                RELATIVE_PATH="relative_path",
+                IS_PENDING="is_pending",
+            )
+        if name == "android.media.MediaScannerConnection":
+            return types.SimpleNamespace(scanFile=lambda *a: None)
+        raise KeyError(name)
+
+    fake_jnius.autoclass = autoclass
+    fake_jnius.cast = lambda _t, obj: obj
+
+    with mock.patch.dict(os.environ, {"ANDROID_ARGUMENT": str(tmp_path)}), \
+         mock.patch.dict(sys.modules, {"jnius": fake_jnius}):
+        res = android_storage.export_to_public_downloads(str(src), "instagram")
+
+    assert res["exported"] is True
+    assert res["location"] == "Download/DinoFetch/instagram/clip.mp4"
+    assert bytes(written) == src.read_bytes()
+    assert resolver.updates[-1]["is_pending"] == 0
+
+    # Also verify legacy Android 7-9 (API < 29) export
+    def autoclass_legacy(name):
+        if name == "android.os.Build$VERSION":
+            return types.SimpleNamespace(SDK_INT=27)
+        return autoclass(name)
+
+    fake_jnius_legacy = types.SimpleNamespace(
+        autoclass=autoclass_legacy,
+        cast=lambda _t, obj: obj,
+    )
+    with mock.patch.dict(os.environ, {"ANDROID_ARGUMENT": str(tmp_path)}), \
+         mock.patch.dict(sys.modules, {"jnius": fake_jnius_legacy}), \
+         mock.patch("android_storage.ensure_runtime_permissions", return_value=True):
+        res_legacy = android_storage.export_to_public_downloads(str(src), "facebook")
+
+    assert res_legacy["exported"] is True
+    legacy_out = tmp_path / "legacy_dl" / "DinoFetch" / "facebook" / "clip.mp4"
+    assert legacy_out.is_file()
+    assert legacy_out.read_bytes() == src.read_bytes()
+
+
+def test_extract_zip_with_symlinks(tmp_path):
+    import zipfile
+
+    zpath = tmp_path / "libs.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("usr/lib/libfoo.so.1.0", b"real-elf")
+        zi = zipfile.ZipInfo("usr/lib/libfoo.so")
+        zi.create_system = 3
+        zi.external_attr = (0o120777 << 16)
+        zf.writestr(zi, "libfoo.so.1.0")
+
+    dest = tmp_path / "out"
+    media_downloader._extract_zip_with_symlinks(str(zpath), str(dest))
+    target = dest / "usr" / "lib" / "libfoo.so.1.0"
+    link = dest / "usr" / "lib" / "libfoo.so"
+    assert target.read_bytes() == b"real-elf"
+    assert link.exists()
+    assert link.read_bytes() == b"real-elf"
+
+
+def test_prepare_android_staging(tmp_path):
+    import prepare_android
+
+    staged = prepare_android.stage(str(tmp_path / "stage"), with_ffmpeg=False, with_qjs=False)
+    for rel in (
+        "main.py",
+        "app.py",
+        "media_downloader.py",
+        "android_storage.py",
+        "buildozer.spec",
+        os.path.join("templates", "index.html"),
+        os.path.join("static", "icons", "icon-512.png"),
+    ):
+        assert os.path.exists(os.path.join(staged, rel))
+
+
+def test_gui_open_item_tracking(tmp_path):
+    import gui
+
+    yt_dir = tmp_path / "youtube"
+    ig_dir = tmp_path / "instagram"
+    fb_dir = tmp_path / "facebook"
+    for d in (yt_dir, ig_dir, fb_dir):
+        d.mkdir(parents=True)
+    clip = ig_dir / "reel_test.mp4"
+    clip.write_bytes(b"reel")
+
+    root = gui.tk.Tk()
+    root.withdraw()
+    try:
+        with mock.patch.dict(
+            gui.PLATFORM_FOLDERS,
+            {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+            clear=True,
+        ), mock.patch.dict(
+            media_downloader.PLATFORM_FOLDERS,
+            {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+            clear=True,
+        ):
+            app = gui.DinoFetchApp(root)
+            idx = next(i for i, (_p, n) in enumerate(app._lib_items) if n == "reel_test.mp4")
+            app.library.selection_clear(0, "end")
+            app.library.selection_set(idx)
+            with mock.patch("gui.open_folder") as m_open:
+                app.open_item()
+                m_open.assert_called_once_with(str(ig_dir), select_file=str(clip))
+    finally:
+        root.destroy()

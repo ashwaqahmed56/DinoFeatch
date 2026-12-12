@@ -1,7 +1,7 @@
 # 🦖 DinoFetch v2.0
 
 Download **YouTube / Instagram / Facebook** as **Video (MP4)** or **Audio (MP3)**.
-Runs as a Windows `.exe` — same engine, same UI. Android APK automation is paused for now.
+Runs as a Windows `.exe`, a web/PWA server, CLI, or a standalone Android `.apk`.
 
 ```
 downloads/
@@ -10,17 +10,43 @@ downloads/
   facebook/     <- Facebook reels
 ```
 
+## 🤖 Android APK (GitHub Actions or WSL2)
+
+Push this repository to GitHub and the workflow in [android-apk.yml](.github/workflows/android-apk.yml) automatically builds:
+- `DinoFetch-Android-arm64.apk` (on `ubuntu-latest`, bundled with `yt-dlp`, `yt-dlp-ejs`, `ffmpeg`, and `QuickJS`)
+- `DinoFetch.exe` (on `windows-latest`)
+
+Both are attached to workflow artifacts and GitHub Release `v2.0`.
+
+On Android:
+- Downloads automatically export to your phone's public **`Download/DinoFetch/<platform>/`** folder via `MediaStore.Downloads` (Android 10+) or `Environment.DIRECTORY_DOWNLOADS` (Android 7–9).
+- Use the **SAVE** button in the Local Storage list to re-export any saved file to `Download/DinoFetch/`.
+
+### Building the APK locally with WSL2 (Ubuntu)
+
+Buildozer requires Linux (not native Windows). Inside **WSL2 (Ubuntu)**:
+
+```bash
+sudo apt-get update && sudo apt-get install -y \
+  git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool \
+  pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev gettext lld patch
+python3 -m pip install --user --upgrade buildozer cython packaging
+bash android/build_apk.sh
+```
+
+Output: `dist/DinoFetch-*.apk`.
+
 ## 🪟 Windows — `DinoFetch.exe`
 
 Double-click **`dist\DinoFetch.exe`**. A standalone native window opens — no
 browser, no server, no console.
 
-- Paste a link, pick the target (YouTube / Instagram / Facebook), choose
+- Paste a link, pick **AUTO** (or YouTube / Instagram / Facebook), choose
   Video or Audio, set the bitrate for audio, hit **execute**.
 - Live progress bar + file name, log line, and a library of everything saved.
-- `[open folder]` opens `downloads\` in Explorer. It sits **next to the exe**, so
-  move the exe anywhere and it keeps writing beside itself.
-- Includes Python, yt-dlp and ffmpeg: nothing to install, nothing to clean up.
+- Double-click any saved file in the list to reveal it in Explorer.
+- `[open folder]` opens `downloads\` next to the exe.
+- Includes Python, `yt-dlp`, `yt-dlp-ejs`, and `ffmpeg`.
 
 **Rebuild the exe** after changing any code:
 
@@ -28,28 +54,17 @@ browser, no server, no console.
 build_exe.bat
 ```
 
-Output: `dist\DinoFetch.exe` (~60 MB, single file).
+Output: `dist\DinoFetch.exe` (single file).
 
 ### Phone browser access (optional)
 
-`app.py` is the same engine as a small web server, handy for grabbing files
-from your phone:
+`app.py` serves the same engine over your local WiFi:
 
 ```bat
 python app.py
 ```
 
 It prints a LAN address (`http://192.168.1.5:5000`) for phones on the same WiFi.
-
-## 🤖 Android — paused for now
-
-There is **no Android APK build enabled right now**. The current GitHub
-automation builds/releases only the Windows EXE.
-
-The Android source files are still in the repo for later (`android/`,
-`app.py`, `media_downloader.py`, `templates/`, `static/`). If you want the
-same download engine on a phone today, use **Phone browser access (optional)**
-above over the same WiFi.
 
 ## ⌨️ Terminal version
 
@@ -58,8 +73,8 @@ python download.py
 ```
 
 ```bat
-:: YouTube audio playlist
-python download.py --url "https://www.youtube.com/playlist?list=ID" --mode audio --quality 192
+:: YouTube audio playlist (with range)
+python download.py --url "https://www.youtube.com/playlist?list=ID" --mode audio --quality 192 --start 1 --end 5
 
 :: YouTube video
 python download.py --url "https://youtu.be/VIDEO_ID" --mode video
@@ -89,19 +104,24 @@ python app.py
 ## 📁 Project layout
 
 ```
-gui.py                  native Windows app (this is what the exe runs)
-app.py                  Flask server (phone + Android build)
-media_downloader.py     yt-dlp core: platform detection, formats, output folders
-download.py             terminal front-end
-templates/index.html    web UI (phone / Android)
-static/                 PWA manifest, service worker, icons
-android/                future APK entry point + buildozer config
-.github/workflows/      Windows EXE automation
-DinoFetch.spec          PyInstaller build recipe
-build_exe.bat           one-click exe build
+gui.py                      native Windows app (this is what DinoFetch.exe runs)
+app.py                      Flask server (WiFi LAN + Android WebView)
+media_downloader.py         yt-dlp core: platform detection, formats, output folders
+download.py                 terminal front-end
+templates/index.html        web UI (phone / Android)
+static/                     PWA manifest, service worker, icons
+android/main.py             Android WebView entry point
+android/android_storage.py  Android MediaStore public Downloads exporter
+android/buildozer.spec      Buildozer / python-for-android configuration
+android/prepare_android.py  stages app + arm64 ffmpeg/QuickJS into build/android
+android/build_apk.sh        one-command WSL2 / Linux APK build script
+.github/workflows/          GitHub Actions Windows EXE + Android APK automation
+DinoFetch.spec              PyInstaller build recipe
+build_exe.bat               one-click exe build
 ```
 
 ## ⚖️ Notes
 
 Personal / fair-use only. Respect the ToS and copyright of YouTube, Instagram and
-Facebook. ffmpeg is bundled via `imageio-ffmpeg` in the Windows build.
+Facebook. `ffmpeg` is bundled via `imageio-ffmpeg` in the Windows build and
+`yausername/youtubedl-android` prebuilt `arm64-v8a` libs in the Android APK build.

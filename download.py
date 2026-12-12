@@ -12,6 +12,10 @@ import sys
 
 from media_downloader import download, detect_platform, list_downloads
 
+# Enable ANSI escapes on Windows consoles when available
+if sys.platform == "win32":
+    os.system("")
+
 # ANSI colors (work on Win10+ terminal)
 R = "\033[31m"; G = "\033[32m"; Y = "\033[33m"; B = "\033[34m"
 M = "\033[35m"; C = "\033[36m"; W = "\033[37m"; BOLD = "\033[1m"; RST = "\033[0m"
@@ -21,8 +25,10 @@ LOGO = f"""{BOLD}{R}▓{Y}▓{G}▓ {W}Dino{R}Fetch{M} Downloader {W}v2{RST}
 {C}Folders: downloads/youtube, downloads/instagram, downloads/facebook{RST}
 """
 
+
 def cprint(color, msg):
     print(f"{color}{msg}{RST}")
+
 
 def ask_choice(prompt, options, default=None):
     """options: list of (key, label). Returns key."""
@@ -36,10 +42,10 @@ def ask_choice(prompt, options, default=None):
             return default
         if raw.isdigit() and 1 <= int(raw) <= len(options):
             return options[int(raw) - 1][0]
-        # allow typing key directly
         if raw.lower() in [k for k, _ in options]:
             return raw.lower()
         cprint(R, "Invalid choice, try again.")
+
 
 def interactive():
     print(LOGO)
@@ -53,14 +59,14 @@ def interactive():
 
     plat = ask_choice("Select platform:", [
         ("auto", f"Auto ({auto})"),
-        ("youtube", "🔴 YouTube (video / playlist)"),
-        ("instagram", "📸 Instagram Reel"),
-        ("facebook", "📘 Facebook Reel / Video"),
+        ("youtube", "YouTube (video / playlist)"),
+        ("instagram", "Instagram Reel"),
+        ("facebook", "Facebook Reel / Video"),
     ], default="auto")
 
     mode = ask_choice("Download as:", [
-        ("video", "🎬 Video (MP4)"),
-        ("audio", "🎵 Audio (MP3)"),
+        ("video", "Video (MP4)"),
+        ("audio", "Audio (MP3)"),
     ], default="video" if auto in ("instagram", "facebook") else "audio")
 
     quality = "192"
@@ -73,7 +79,7 @@ def interactive():
         ], default="192")
 
     start = end = None
-    if (plat == "youtube" or auto == "youtube") and ("playlist" in url or "list=" in url):
+    if (plat == "youtube" or auto == "youtube") and ("playlist" in url.lower() or "list=" in url.lower()):
         r = input(f"{Y}Playlist range? e.g. 1-10 or Enter for all: {RST}").strip()
         if r and "-" in r:
             try:
@@ -85,24 +91,27 @@ def interactive():
     cookies = None
     if auto in ("instagram", "facebook"):
         cprint(C, "Tip: private reels may need login cookies (cookies.txt from browser export).")
-        c = input(f"{Y}Cookies file path (Enter to skip): {RST}").strip()
-        if c and os.path.exists(c):
-            cookies = c
+        c = input(f"{Y}Cookies file path (Enter to skip): {RST}").strip().strip("\"'")
+        if c:
+            if os.path.exists(c):
+                cookies = c
+            else:
+                cprint(Y, f"Warning: cookies file not found ({c}), continuing without cookies.")
 
     print(f"\n{G}{BOLD}Starting download...{RST}")
     res = download(url, platform=plat, mode=mode, quality=quality,
                    start=start, end=end, cookies=cookies)
     if res["success"]:
-        cprint(G, "Done")
+        cprint(G, f"Done ({len(res.get('files', []))} file(s))")
     else:
-        cprint(R, "Failed")
+        cprint(R, f"Failed: {res.get('error', 'unknown error')}")
 
 
 def show_library():
     print(f"\n{BOLD}--- Downloaded Library ---{RST}")
     libs = list_downloads()
     for plat, files in libs.items():
-        cprint(C, f"\n📁 {plat} ({len(files)} files):")
+        cprint(C, f"\n{plat} ({len(files)} files):")
         for f in files[-10:]:
             print(f"   - {f['name']} ({f['size_mb']} MB)")
     print()
@@ -130,7 +139,6 @@ def main():
         return
 
     if not args.url:
-        # interactive terminal test mode
         while True:
             interactive()
             again = input(f"\n{Y}Download another? (y/n): {RST}").strip().lower()
