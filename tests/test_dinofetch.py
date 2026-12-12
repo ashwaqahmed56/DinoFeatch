@@ -416,6 +416,33 @@ def test_extract_zip_with_symlinks(tmp_path):
     assert link.read_bytes() == b"real-elf"
 
 
+def test_patch_buildozer_filters_prereleases(tmp_path):
+    import patch_buildozer
+
+    fake = tmp_path / "android.py"
+    fake.write_text(
+        "        for line in lines:\n"
+        "            version = package_name.split(';')[1]\n"
+        "\n"
+        "            build_tools_versions.append(parse(version))\n",
+        encoding="utf-8",
+    )
+    assert patch_buildozer.patch_android_target(fake) is True
+    assert patch_buildozer.patch_android_target(fake) is False
+    patched = fake.read_text(encoding="utf-8")
+    assert "if not _bt_ver.is_prerelease:" in patched
+
+    from packaging.version import parse
+
+    ns = {"parse": parse, "build_tools_versions": []}
+    for ver in ("35.0.0", "36.0.0", "38.0.0-rc1"):
+        exec(
+            "_bt_ver = parse(version)\nif not _bt_ver.is_prerelease:\n    build_tools_versions.append(_bt_ver)",
+            {**ns, "version": ver},
+        )
+    assert [str(v) for v in ns["build_tools_versions"]] == ["35.0.0", "36.0.0"]
+
+
 def test_prepare_android_staging(tmp_path):
     import prepare_android
 
