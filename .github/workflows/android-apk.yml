@@ -79,9 +79,21 @@ jobs:
           pip install --upgrade buildozer "cython<3.2" packaging virtualenv
           python android/patch_buildozer.py
 
+      - name: Configure persistent Android signing keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          else
+            cp android/debug.keystore ~/.android/debug.keystore
+          fi
+          keytool -list -keystore ~/.android/debug.keystore -storepass android >/dev/null
+
       - name: Stage Android bundle + arm64 FFmpeg & QuickJS
         run: |
-          python android/prepare_android.py --out build/android
+          python android/prepare_android.py --out build/android --version-code $((100 + ${{ github.run_number }}))
 
       - name: Cache Buildozer / Android SDK-NDK
         uses: actions/cache@v4
@@ -89,9 +101,9 @@ jobs:
           path: |
             build/android/.buildozer
             ~/.buildozer
-          key: buildozer-arm64-v3-${{ hashFiles('android/buildozer.spec') }}
+          key: buildozer-arm64-v4-${{ hashFiles('android/buildozer.spec') }}
           restore-keys: |
-            buildozer-arm64-v3-
+            buildozer-arm64-v4-
 
       - name: Build Android Debug APK
         working-directory: build/android

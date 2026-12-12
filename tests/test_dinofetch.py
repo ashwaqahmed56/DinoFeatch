@@ -447,16 +447,177 @@ def test_prepare_android_staging(tmp_path):
     import prepare_android
 
     staged = prepare_android.stage(str(tmp_path / "stage"), with_ffmpeg=False, with_qjs=False)
+    assert "main.py" in os.listdir(staged)
     for rel in (
         "main.py",
         "app.py",
         "media_downloader.py",
         "android_storage.py",
+        "p4a_hook.py",
         "buildozer.spec",
+        "build_info.json",
         os.path.join("templates", "index.html"),
         os.path.join("static", "icons", "icon-512.png"),
+        os.path.join("static", "icons", "presplash.png"),
     ):
         assert os.path.exists(os.path.join(staged, rel))
+
+
+def test_inspect_playlist_and_batch_zip(tmp_path):
+    class FakePlaylistYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            assert self.opts["extract_flat"] == "in_playlist"
+            return {
+                "_type": "playlist",
+                "title": "Road Trip Mix",
+                "entries": [
+                    {"id": "vid00000001", "title": "Song One", "duration": 185},
+                    {"url": "https://www.youtube.com/watch?v=vid00000002", "title": "Song Two", "duration": 240},
+                ],
+            }
+
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakePlaylistYDL):
+        pl = media_downloader.inspect_playlist("https://www.youtube.com/playlist?list=PLTEST")
+
+    assert pl["success"] is True
+    assert pl["is_playlist"] is True
+    assert pl["title"] == "Road Trip Mix"
+    assert len(pl["entries"]) == 2
+    assert pl["entries"][0]["url"] == "https://www.youtube.com/watch?v=vid00000001"
+    assert pl["entries"][0]["duration"] == "3:05"
+
+    logs = []
+    progress_events = []
+
+    def fake_download(url, output_base=None, **kwargs):
+        os.makedirs(os.path.join(output_base, "youtube"), exist_ok=True)
+        fn = os.path.join(output_base, "youtube", media_downloader.short_name(url) + ".mp4")
+        with open(fn, "wb") as fh:
+            fh.write(b"media-bytes")
+        cb = kwargs.get("progress_callback")
+        if cb:
+            cb({"status": "downloading", "percent": 50, "filename": os.path.basename(fn)})
+            cb({"status": "finished", "filename": os.path.basename(fn)})
+        return {"success": True, "files": [fn]}
+
+    with mock.patch("media_downloader.download", side_effect=fake_download):
+        zres = media_downloader.download_batch_zip(
+            pl["entries"],
+            playlist_title="Road Trip Mix",
+            platform="youtube",
+            mode="video",
+            output_base=str(tmp_path),
+            progress_callback=progress_events.append,
+            log_callback=logs.append,
+        )
+
+    assert zres["success"] is True
+    assert zres["downloaded_count"] == 2
+    assert zres["zip_file"].endswith("Road Trip Mix.zip")
+    assert os.path.isfile(zres["zip_file"])
+    import zipfile
+
+    with zipfile.ZipFile(zres["zip_file"], "r") as zf:
+        assert len(zf.namelist()) == 2
+    assert any("ZIP ready" in line for line in logs)
+    assert any(ev.get("percent", 0) > 0 for ev in progress_events)
+
+
+def test_web_playlist_and_live_logs(tmp_path):
+    with mock.patch("app.inspect_playlist", return_value={
+        "success": True,
+        "is_playlist": True,
+        "title": "Test PL",
+        "platform": "youtube",
+        "entries": [{"index": 1, "title": "One", "url": "https://youtu.be/one", "duration": "1:00"}],
+    }):
+        client = flask_module.app.test_client()
+        r = client.post("/api/playlist", json={"url": "https://www.youtube.com/playlist?list=123"})
+        assert r.status_code == 200
+        assert r.get_json()["entries"][0]["title"] == "One"
+
+        r_upd = client.get("/api/info")
+        assert r_upd.status_code == 200
+        assert "diagnostics" in r_upd.get_json()
+
+    def fake_dl(url, **kwargs):
+        if kwargs.get("log_callback"):
+            kwargs["log_callback"]("step 1")
+            kwargs["log_callback"]("step 2")
+        return {"success": True, "files": [str(tmp_path / "one.mp4")]}
+
+    with mock.patch("app.download", side_effect=fake_dl):
+        r_dl = client.post("/api/download", json={"url": "https://youtu.be/one", "mode": "video"})
+        assert r_dl.status_code == 200
+        jid = r_dl.get_json()["job_id"]
+        for _ in range(30):
+            st = client.get(f"/api/status/{jid}?since=0").get_json()
+            if st["status"] in ("done", "error"):
+                break
+            time.sleep(0.05)
+        assert st["status"] == "done"
+        assert st["log_count"] >= 2
+        assert any("step 1" in line for line in st["logs"])
+        st_tail = client.get(f"/api/status/{jid}?since={st['log_count']}").get_json()
+        assert st_tail["logs"] == []
+
+
+def test_p4a_hook_writes_custom_loader(tmp_path):
+    import p4a_hook
+
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "webview_includes").mkdir(parents=True)
+    (dist_dir / "src" / "main" / "assets").mkdir(parents=True)
+    priv = tmp_path / "private"
+    (priv / "static" / "icons").mkdir(parents=True)
+    (priv / "static" / "icons" / "icon-512.png").write_bytes(b"png")
+
+    fake_tc = types.SimpleNamespace(args=types.SimpleNamespace(private=str(priv)))
+    old_cwd = os.getcwd()
+    try:
+        os.chdir(dist_dir)
+        p4a_hook.before_apk_build(fake_tc)
+        p4a_hook.after_apk_build(fake_tc)
+    finally:
+        os.chdir(old_cwd)
+
+    html = (dist_dir / "webview_includes" / "_load.html").read_text(encoding="utf-8")
+    css = (dist_dir / "src" / "main" / "assets" / "_loading_style.css").read_text(encoding="utf-8")
+    assert "root@dinofetch:~$" in html
+    assert "#04060c" in css
+    assert (dist_dir / "webview_includes" / "dinofetch-logo.png").is_file()
+
+
+def test_merge_ffmpeg_runtime_deps(tmp_path):
+    import zipfile
+    import prepare_android
+
+    ff_zip = tmp_path / "libffmpeg.zip.so"
+    py_zip = tmp_path / "libpython.zip.so"
+    with zipfile.ZipFile(ff_zip, "w") as zf:
+        zf.writestr("usr/lib/libavcodec.so.61", b"avcodec")
+    with zipfile.ZipFile(py_zip, "w") as zf:
+        zf.writestr("usr/lib/libc++_shared.so", b"cpp")
+        zf.writestr("usr/lib/libandroid-support.so", b"supp")
+        zf.writestr("usr/lib/python3.12/unrelated.py", b"py")
+
+    added = prepare_android.merge_ffmpeg_runtime_deps(str(ff_zip), str(py_zip))
+    assert added == 2
+    with zipfile.ZipFile(ff_zip, "r") as zf:
+        names = set(zf.namelist())
+    assert "usr/lib/libavcodec.so.61" in names
+    assert "usr/lib/libc++_shared.so" in names
+    assert "usr/lib/libandroid-support.so" in names
+    assert "usr/lib/python3.12/unrelated.py" not in names
 
 
 def test_gui_open_item_tracking(tmp_path):

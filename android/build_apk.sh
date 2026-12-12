@@ -10,6 +10,11 @@ STAGE_DIR="$ROOT_DIR/build/android"
 echo "[1/3] Staging DinoFetch Android source + arm64 binaries..."
 python3 "$ROOT_DIR/android/prepare_android.py" --out "$STAGE_DIR"
 
+if [ ! -f "$HOME/.android/debug.keystore" ] && [ -f "$ROOT_DIR/android/debug.keystore" ]; then
+  mkdir -p "$HOME/.android"
+  cp "$ROOT_DIR/android/debug.keystore" "$HOME/.android/debug.keystore"
+fi
+
 echo "[2/3] Checking & patching Buildozer..."
 if ! command -v buildozer >/dev/null 2>&1; then
   echo "buildozer not found. Install dependencies inside Ubuntu first:"

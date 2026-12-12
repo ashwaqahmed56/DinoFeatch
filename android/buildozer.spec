@@ -18,8 +18,13 @@ source.include_exts = py,html,js,webmanifest,png,ico,css,json
 # (str) Application versioning (method 1)
 version = 2.0
 
-# (str) App icon
+# (int) Monotonic versionCode (overridden by CI run number so APKs update in-place)
+android.numeric_version = 100
+
+# (str) App icon & dark presplash screen
 icon.filename = static/icons/icon-512.png
+presplash.filename = static/icons/presplash.png
+android.presplash_color = #04060c
 
 # (list) Application requirements
 #   python3 + flask -> python-for-android picks the `webview` bootstrap.
@@ -86,6 +91,9 @@ p4a.bootstrap = webview
 
 # (int) Port the WebView loads — must match android/main.py
 p4a.port = 5000
+
+# (str) Custom p4a hook for DinoFetch loading splash
+p4a.hook = p4a_hook.py
 
 #
 # Buildozer specific section

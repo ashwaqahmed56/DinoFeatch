@@ -2,13 +2,16 @@
 Core downloader for YouTube / Instagram / Facebook.
 - Auto-detects platform from URL
 - Separate folders: downloads/youtube, downloads/instagram, downloads/facebook
-- Mode: audio (mp3) or video (mp4)
+- Mode: audio (mp3/m4a) or video (mp4)
+- Playlist inspection + batch ZIP packaging
 - Used by the web app (app.py), desktop GUI (gui.py), CLI (download.py), and Android APK
 """
 import os
 import re
 import shutil
+import subprocess
 import sys
+import uuid
 import zipfile
 
 try:
@@ -25,8 +28,9 @@ except ImportError:
     print("ERROR: yt-dlp not installed. Run: pip install -r requirements.txt")
     raise
 
-MEDIA_EXTS = (".mp3", ".mp4", ".m4a", ".webm")
+MEDIA_EXTS = (".mp3", ".mp4", ".m4a", ".webm", ".zip")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+ANDROID_DIAGNOSTICS: list[str] = []
 
 
 def is_android() -> bool:
@@ -83,13 +87,14 @@ def _resolve_base_dir() -> str:
 
 
 def _extract_zip_with_symlinks(zip_path: str, dest_dir: str) -> None:
-    """Extract zip archive, restoring Unix symlinks (used by Android ffmpeg bundle)."""
+    """Extract zip archive, restoring Unix symlinks (including chained symlinks)."""
     os.makedirs(dest_dir, exist_ok=True)
     symlinks = []
+    dest_norm = os.path.normpath(dest_dir)
     with zipfile.ZipFile(zip_path, "r") as zf:
         for info in zf.infolist():
             target_path = os.path.normpath(os.path.join(dest_dir, info.filename))
-            if not target_path.startswith(os.path.normpath(dest_dir)):
+            if not target_path.startswith(dest_norm):
                 continue
             mode = (info.external_attr >> 16) & 0o170000
             if mode == 0o120000:
@@ -102,28 +107,62 @@ def _extract_zip_with_symlinks(zip_path: str, dest_dir: str) -> None:
                 with zf.open(info, "r") as src, open(target_path, "wb") as dst:
                     shutil.copyfileobj(src, dst)
 
-    for link_path, link_target in symlinks:
-        os.makedirs(os.path.dirname(link_path), exist_ok=True)
-        if os.path.lexists(link_path):
-            os.remove(link_path)
-        try:
-            os.symlink(link_target, link_path)
-        except OSError:
-            resolved = os.path.normpath(os.path.join(os.path.dirname(link_path), link_target))
-            if os.path.exists(resolved):
-                shutil.copy2(resolved, link_path)
+    pending = list(symlinks)
+    for _pass in range(4):
+        if not pending:
+            break
+        next_pending = []
+        for link_path, link_target in pending:
+            os.makedirs(os.path.dirname(link_path), exist_ok=True)
+            if os.path.lexists(link_path):
+                os.remove(link_path)
+            try:
+                os.symlink(link_target, link_path)
+            except OSError:
+                resolved = os.path.normpath(
+                    os.path.join(os.path.dirname(link_path), link_target)
+                )
+                if os.path.exists(resolved):
+                    shutil.copy2(resolved, link_path)
+                else:
+                    next_pending.append((link_path, link_target))
+        pending = next_pending
+
+
+def _test_executable(path: str, args: list[str], accepted_codes=(0,)) -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            [path, *args],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        out = (proc.stdout or proc.stderr or "").strip().splitlines()
+        first = out[0][:120] if out else f"rc={proc.returncode}"
+        return proc.returncode in accepted_codes, first
+    except Exception as exc:
+        return False, str(exc)
 
 
 def _init_android_runtime() -> dict:
-    """Locate Android nativeLibraryDir binaries (libffmpeg.so / libqjs.so) if packaged."""
+    """Locate and verify Android nativeLibraryDir binaries (libffmpeg.so / libqjs.so)."""
     info = {"ffmpeg": None, "qjs": None}
     if not is_android():
         return info
+
+    try:
+        import certifi
+
+        os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    except Exception:
+        pass
+
     try:
         from android_storage import get_files_dir, get_native_lib_dir
 
         native_dir = get_native_lib_dir()
         files_dir = get_files_dir() or os.environ.get("ANDROID_PRIVATE")
+        ANDROID_DIAGNOSTICS.append(f"android native_dir={native_dir or 'none'}")
         if not native_dir:
             return info
 
@@ -131,8 +170,9 @@ def _init_android_runtime() -> dict:
         ffmpeg_bin = os.path.join(native_dir, "libffmpeg.so")
         if os.path.exists(ffmpeg_zip) and files_dir:
             extract_root = os.path.join(files_dir, "dinofetch_ffmpeg")
-            marker = os.path.join(extract_root, ".size")
-            expected_sig = str(os.path.getsize(ffmpeg_zip))
+            marker = os.path.join(extract_root, ".ffmpeg_v3")
+            st = os.stat(ffmpeg_zip)
+            expected_sig = f"{st.st_size}:{st.st_mtime_ns}"
             current_sig = ""
             if os.path.exists(marker):
                 with open(marker, "r", encoding="utf-8") as fh:
@@ -143,6 +183,7 @@ def _init_android_runtime() -> dict:
                 _extract_zip_with_symlinks(ffmpeg_zip, extract_root)
                 with open(marker, "w", encoding="utf-8") as fh:
                     fh.write(expected_sig)
+                ANDROID_DIAGNOSTICS.append("extracted android ffmpeg shared libs")
             lib_dir = os.path.join(extract_root, "usr", "lib")
             if os.path.isdir(lib_dir):
                 cur_ld = os.environ.get("LD_LIBRARY_PATH", "")
@@ -150,14 +191,26 @@ def _init_android_runtime() -> dict:
                 if lib_dir not in parts:
                     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join([lib_dir] + parts)
 
-        if os.path.exists(ffmpeg_bin) and os.access(ffmpeg_bin, os.X_OK):
-            info["ffmpeg"] = ffmpeg_bin
+        if os.path.exists(ffmpeg_bin):
+            ok, msg = _test_executable(ffmpeg_bin, ["-version"], accepted_codes=(0,))
+            if ok:
+                info["ffmpeg"] = ffmpeg_bin
+                ANDROID_DIAGNOSTICS.append(f"ffmpeg ready: {msg}")
+            else:
+                ANDROID_DIAGNOSTICS.append(f"ffmpeg disabled (exec failed): {msg}")
+        else:
+            ANDROID_DIAGNOSTICS.append("ffmpeg binary not bundled; using progressive fallback")
 
         qjs_bin = os.path.join(native_dir, "libqjs.so")
-        if os.path.exists(qjs_bin) and os.access(qjs_bin, os.X_OK):
-            info["qjs"] = qjs_bin
-    except Exception:
-        pass
+        if os.path.exists(qjs_bin):
+            ok, msg = _test_executable(qjs_bin, ["--help"], accepted_codes=(0, 1))
+            if ok:
+                info["qjs"] = qjs_bin
+                ANDROID_DIAGNOSTICS.append("quickjs ready")
+            else:
+                ANDROID_DIAGNOSTICS.append(f"quickjs disabled: {msg}")
+    except Exception as exc:
+        ANDROID_DIAGNOSTICS.append(f"android runtime init warning: {exc}")
     return info
 
 
@@ -166,20 +219,19 @@ _ANDROID_BINS = _init_android_runtime()
 
 def _find_ffmpeg():
     """ffmpeg bundled with the exe/APK, provided by imageio-ffmpeg, or on PATH."""
+    if is_android():
+        return _ANDROID_BINS.get("ffmpeg")
     env = os.environ.get("IMAGEIO_FFMPEG_EXE")
     bdir = _bundle_dir()
     candidates = [
         env,
         os.path.join(bdir, "ffmpeg.exe") if bdir else None,
         os.path.join(bdir, "ffmpeg") if bdir else None,
-        _ANDROID_BINS.get("ffmpeg"),
         shutil.which("ffmpeg"),
     ]
     for cand in candidates:
         if cand and os.path.exists(cand):
             return cand
-    if is_android():
-        return None
     try:
         import imageio_ffmpeg
 
@@ -216,6 +268,11 @@ def detect_platform(url: str) -> str:
     return "unknown"
 
 
+def is_playlist_url(url: str) -> bool:
+    u = (url or "").lower()
+    return "/playlist" in u or "list=" in u
+
+
 def get_output_folder(platform: str, base: str | None = None) -> str:
     if base:
         folder = os.path.join(os.path.abspath(base), platform)
@@ -236,47 +293,70 @@ def _clean_error(msg: str) -> str:
 
 
 class _CaptureLogger:
-    def __init__(self, quiet: bool = True):
+    def __init__(self, quiet: bool = True, log_callback=None):
         self.quiet = quiet
+        self.log_callback = log_callback
         self.errors: list[str] = []
 
     def debug(self, msg):
         pass
 
     def warning(self, msg):
-        pass
+        cleaned = _clean_error(msg)
+        if cleaned and self.log_callback:
+            # Surface actionable warnings without overwhelming the log
+            if any(k in cleaned.lower() for k in ("ffmpeg", "unavailable", "bot", "sign in", "cookie", "format")):
+                self.log_callback(f"[warn] {cleaned}")
 
     def error(self, msg):
         cleaned = _clean_error(msg)
         if cleaned:
             self.errors.append(cleaned)
+            if self.log_callback:
+                self.log_callback(f"[error] {cleaned}")
             if not self.quiet:
                 print(f"ERROR: {cleaned}")
 
 
-def make_progress_hook(callback=None, collected=None):
+def make_progress_hook(callback=None, collected=None, log_callback=None, prefix: str = ""):
+    state = {"last_bucket": -1, "started_file": ""}
+
     def hook(d):
         try:
             status = d.get("status")
             fn = d.get("filename")
+            bname = os.path.basename(fn or "")
             if status == "finished" and fn and collected is not None:
                 collected.add(os.path.abspath(fn))
-            if callback:
-                if status == "downloading":
-                    pct = d.get("_percent_str", "").strip()
-                    try:
-                        pct_f = float(_ANSI_RE.sub("", pct).replace("%", "").strip())
-                    except Exception:
-                        pct_f = None
+            if status == "downloading":
+                pct = d.get("_percent_str", "").strip()
+                try:
+                    pct_f = float(_ANSI_RE.sub("", pct).replace("%", "").strip())
+                except Exception:
+                    pct_f = None
+                if log_callback:
+                    if bname and bname != state["started_file"]:
+                        state["started_file"] = bname
+                        state["last_bucket"] = -1
+                        log_callback(f"{prefix}Downloading: {bname}")
+                    if pct_f is not None:
+                        bucket = int(pct_f // 25) * 25
+                        if bucket > state["last_bucket"] and bucket in (25, 50, 75):
+                            state["last_bucket"] = bucket
+                            log_callback(f"{prefix}Progress: {bucket}%")
+                if callback:
                     callback({
                         "status": "downloading",
                         "percent": pct_f,
-                        "filename": os.path.basename(fn or ""),
+                        "filename": bname,
                     })
-                elif status == "finished":
+            elif status == "finished":
+                if log_callback:
+                    log_callback(f"{prefix}Downloaded stream; processing...")
+                if callback:
                     callback({
                         "status": "processing",
-                        "filename": os.path.basename(fn or ""),
+                        "filename": bname,
                     })
         except Exception:
             pass
@@ -313,7 +393,7 @@ def _snapshot_media(folder: str) -> dict[str, tuple[int, int]]:
     return snap
 
 
-# ---------- main download ----------
+# ---------- helpers ----------
 
 def short_name(title: str, vid_id: str = "", max_len: int = 60) -> str:
     """Windows-safe short filename base (no template fields)."""
@@ -326,12 +406,131 @@ def short_name(title: str, vid_id: str = "", max_len: int = 60) -> str:
     return name
 
 
+def _format_duration(seconds) -> str:
+    if seconds is None:
+        return ""
+    try:
+        total = int(seconds)
+    except (TypeError, ValueError):
+        return ""
+    if total < 0:
+        return ""
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m}:{s:02d}"
+
+
+def _build_js_runtimes() -> dict:
+    runtimes = {"node": {}, "deno": {}, "bun": {}, "quickjs": {}}
+    if _ANDROID_BINS.get("qjs"):
+        runtimes["quickjs"] = {"path": _ANDROID_BINS["qjs"]}
+    return runtimes
+
+
+def _resolve_entry_url(entry: dict, fallback_platform: str) -> str:
+    raw_url = (entry.get("webpage_url") or entry.get("url") or "").strip()
+    vid_id = (entry.get("id") or "").strip()
+    if raw_url.startswith(("http://", "https://")):
+        return raw_url
+    if vid_id and fallback_platform == "youtube":
+        return f"https://www.youtube.com/watch?v={vid_id}"
+    return raw_url
+
+
+def inspect_playlist(url: str, cookies: str | None = None) -> dict:
+    """
+    Quickly list all videos and URLs inside a playlist using yt-dlp extract_flat.
+    Returns {success, is_playlist, title, platform, entries}.
+    """
+    url = (url or "").strip()
+    if not url:
+        return {"success": False, "error": "Empty URL"}
+
+    platform = detect_platform(url)
+    if platform == "unknown":
+        platform = "youtube"
+
+    if cookies is not None:
+        cookies = cookies.strip().strip("\"'")
+        if cookies and not os.path.exists(cookies):
+            return {"success": False, "error": f"Cookies file not found: {cookies}"}
+
+    logger = _CaptureLogger(quiet=True)
+    opts = {
+        "extract_flat": "in_playlist",
+        "noplaylist": False,
+        "ignoreerrors": True,
+        "quiet": True,
+        "no_warnings": True,
+        "logger": logger,
+        "js_runtimes": _build_js_runtimes(),
+    }
+    if cookies:
+        opts["cookiefile"] = cookies
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if not info:
+            err = logger.errors[-1] if logger.errors else "Could not inspect link. Private or invalid?"
+            return {"success": False, "error": err}
+
+        raw_entries = info.get("entries")
+        if raw_entries is None:
+            single_url = _resolve_entry_url(info, platform) or url
+            return {
+                "success": True,
+                "is_playlist": False,
+                "platform": platform,
+                "title": info.get("title") or "Single media",
+                "entries": [{
+                    "index": 1,
+                    "title": info.get("title") or single_url,
+                    "url": single_url,
+                    "duration": _format_duration(info.get("duration")),
+                }],
+            }
+
+        entries = []
+        for idx, entry in enumerate(raw_entries, 1):
+            if not isinstance(entry, dict):
+                continue
+            entry_url = _resolve_entry_url(entry, platform)
+            if not entry_url:
+                continue
+            entries.append({
+                "index": len(entries) + 1,
+                "title": entry.get("title") or f"Video {idx}",
+                "url": entry_url,
+                "duration": _format_duration(entry.get("duration")),
+            })
+
+        if not entries:
+            err = logger.errors[-1] if logger.errors else "Playlist has no accessible videos."
+            return {"success": False, "error": err}
+
+        return {
+            "success": True,
+            "is_playlist": True,
+            "platform": platform,
+            "title": info.get("title") or "Playlist",
+            "entries": entries,
+        }
+    except Exception as exc:
+        return {"success": False, "error": _clean_error(exc) or str(exc)}
+
+
+# ---------- main download ----------
+
 def download(url: str, platform: str | None = None, mode: str = "audio",
              quality: str = "192", output_base: str | None = None,
              start: int | None = None, end: int | None = None,
              cookies: str | None = None, cookies_from_browser: str | None = None,
-             progress_callback=None,
-             quiet: bool = False) -> dict:
+             progress_callback=None, log_callback=None,
+             quiet: bool = False, export_android: bool = True,
+             log_prefix: str = "") -> dict:
     """
     Download url as audio(mp3/m4a) or video(mp4).
     Returns dict: {success, platform, mode, folder, files, ...}
@@ -366,10 +565,16 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
     if str(quality).lower() == "best":
         quality = "320"
 
+    def log(msg: str) -> None:
+        if log_callback:
+            log_callback(f"{log_prefix}{msg}")
+
     os.makedirs(folder, exist_ok=True)
     before_stats = _snapshot_media(folder)
     reported_files: set[str] = set()
-    logger = _CaptureLogger(quiet=quiet)
+    logger = _CaptureLogger(quiet=quiet, log_callback=log_callback)
+
+    log(f"Target={platform} | Mode={mode} | FFmpeg={'yes' if FFMPEG_EXE else 'no (fallback)'}")
 
     if mode == "audio":
         outtmpl = os.path.join(folder, "%(playlist_index)03d - %(title)s.%(ext)s")
@@ -407,10 +612,6 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
         or "/playlist" in url.lower()
     )
 
-    js_runtimes = {"node": {}, "deno": {}, "bun": {}, "quickjs": {}}
-    if _ANDROID_BINS.get("qjs"):
-        js_runtimes["quickjs"] = {"path": _ANDROID_BINS["qjs"]}
-
     ydl_opts = {
         "format": ydl_format,
         "outtmpl": outtmpl,
@@ -423,9 +624,11 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
         "writethumbnail": write_thumb,
         "postprocessors": postprocessors,
         "ffmpeg_location": os.path.abspath(FFMPEG_EXE) if FFMPEG_EXE else None,
-        "js_runtimes": js_runtimes,
+        "js_runtimes": _build_js_runtimes(),
         "postprocessor_args": post_args,
-        "progress_hooks": [make_progress_hook(progress_callback, reported_files)],
+        "progress_hooks": [make_progress_hook(
+            progress_callback, reported_files, log_callback=log_callback, prefix=log_prefix
+        )],
         "postprocessor_hooks": [_make_postprocessor_hook(reported_files)],
         "playliststart": start,
         "playlistend": end,
@@ -445,6 +648,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
     ydl_opts = {k: v for k, v in ydl_opts.items() if v is not None}
 
     try:
+        log("Extracting stream metadata...")
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
             if info is None:
@@ -454,6 +658,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
                 return {"success": False, "error": err_msg,
                         "platform": platform, "mode": mode, "folder": folder}
             title = info.get("title", url) or url
+            log(f"Found: {title}")
             if not quiet:
                 print(title)
             if info.get("_type") == "playlist":
@@ -488,6 +693,8 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
             return {"success": False, "error": err_msg,
                     "platform": platform, "mode": mode, "folder": folder}
 
+        log(f"Saved {len(new_files)} file(s): {', '.join(os.path.basename(f) for f in new_files)}")
+
         result = {
             "success": True,
             "platform": platform,
@@ -497,7 +704,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
             "title": title,
         }
 
-        if is_android():
+        if export_android and is_android():
             try:
                 from android_storage import export_to_public_downloads
 
@@ -507,8 +714,10 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
                     exp = export_to_public_downloads(fp, platform)
                     if exp.get("exported"):
                         exported.append(exp["location"])
+                        log(f"Exported to Android storage: {exp['location']}")
                     elif exp.get("error"):
                         export_errors.append(exp["error"])
+                        log(f"[warn] Export failed: {exp['error']}")
                 if exported:
                     result["exported"] = exported
                     result["public_folder"] = f"Download/DinoFetch/{platform}"
@@ -516,6 +725,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
                     result["export_warning"] = "; ".join(export_errors)
             except Exception as exc:
                 result["export_warning"] = str(exc)
+                log(f"[warn] Android export error: {exc}")
 
         if not quiet:
             print("Done")
@@ -523,10 +733,146 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
         return result
     except Exception as e:
         msg = _clean_error(e) or (logger.errors[-1] if logger.errors else str(e))
+        log(f"[error] {msg}")
         if not quiet:
             print(f"Failed: {msg}")
         return {"success": False, "error": msg, "platform": platform,
                 "mode": mode, "folder": folder}
+
+
+def download_batch_zip(
+    items: list[dict],
+    playlist_title: str = "playlist",
+    platform: str = "auto",
+    mode: str = "video",
+    quality: str = "192",
+    output_base: str | None = None,
+    cookies: str | None = None,
+    progress_callback=None,
+    log_callback=None,
+) -> dict:
+    """
+    Download selected playlist items one by one and bundle them into a .zip file.
+    """
+    if not items:
+        return {"success": False, "error": "No playlist videos selected"}
+
+    first_url = str(items[0].get("url") or "").strip()
+    plat = (platform or "auto").lower()
+    if plat == "auto":
+        plat = detect_platform(first_url)
+        if plat == "unknown":
+            plat = "youtube"
+
+    folder = get_output_folder(plat, output_base)
+    batch_dir = os.path.join(folder, f".batch_{uuid.uuid4().hex[:8]}")
+    os.makedirs(batch_dir, exist_ok=True)
+
+    def log(msg: str) -> None:
+        if log_callback:
+            log_callback(msg)
+
+    total = len(items)
+    collected_entries: list[tuple[str, str]] = []
+    failed_items: list[str] = []
+
+    try:
+        log(f"Starting batch download of {total} item(s) -> ZIP")
+        for idx, item in enumerate(items, 1):
+            item_url = str(item.get("url") or "").strip()
+            item_title = str(item.get("title") or item_url).strip()
+            if not item_url:
+                continue
+
+            prefix = f"[{idx}/{total}] "
+            log(f"{prefix}Preparing: {item_title}")
+
+            def item_cb(ev, idx=idx, item_title=item_title):
+                if not progress_callback:
+                    return
+                sub_pct = ev.get("percent")
+                if sub_pct is None:
+                    sub_pct = 100.0 if ev.get("status") == "processing" else 0.0
+                overall = ((idx - 1) + max(0.0, min(100.0, float(sub_pct))) / 100.0) / total * 100.0
+                progress_callback({
+                    "status": ev.get("status", "downloading"),
+                    "percent": round(overall, 1),
+                    "filename": f"[{idx}/{total}] {ev.get('filename') or item_title}",
+                })
+
+            item_stage = os.path.join(batch_dir, f"item_{idx:03d}")
+            res = download(
+                item_url,
+                platform=plat,
+                mode=mode,
+                quality=quality,
+                output_base=item_stage,
+                cookies=cookies,
+                progress_callback=item_cb,
+                log_callback=log_callback,
+                quiet=True,
+                export_android=False,
+                log_prefix=prefix,
+            )
+            if res.get("success") and res.get("files"):
+                for fp in res["files"]:
+                    arc_name = f"{idx:03d} - {os.path.basename(fp)}"
+                    collected_entries.append((fp, arc_name))
+            else:
+                err = res.get("error") or "download failed"
+                failed_items.append(f"{item_title}: {err}")
+                log(f"{prefix}[skip] {err}")
+
+        if not collected_entries:
+            err_msg = failed_items[0] if failed_items else "No playlist files could be downloaded."
+            return {"success": False, "error": err_msg, "platform": plat, "mode": mode, "folder": folder}
+
+        zip_base = short_name(playlist_title, "playlist", max_len=50)
+        zip_name = f"{zip_base}.zip"
+        zip_path = os.path.join(folder, zip_name)
+        if os.path.exists(zip_path):
+            zip_path = os.path.join(folder, f"{zip_base}_{uuid.uuid4().hex[:4]}.zip")
+
+        log(f"Creating ZIP archive ({len(collected_entries)} file(s)): {os.path.basename(zip_path)}")
+        if progress_callback:
+            progress_callback({"status": "processing", "percent": 99, "filename": os.path.basename(zip_path)})
+
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+            for src_fp, arc_name in collected_entries:
+                zf.write(src_fp, arcname=arc_name)
+
+        result = {
+            "success": True,
+            "platform": plat,
+            "mode": mode,
+            "folder": folder,
+            "files": [zip_path],
+            "zip_file": zip_path,
+            "title": playlist_title,
+            "downloaded_count": len(collected_entries),
+            "failed_items": failed_items,
+        }
+
+        if is_android():
+            try:
+                from android_storage import export_to_public_downloads
+
+                exp = export_to_public_downloads(zip_path, plat)
+                if exp.get("exported"):
+                    result["exported"] = [exp["location"]]
+                    result["public_folder"] = f"Download/DinoFetch/{plat}"
+                    log(f"Exported ZIP to Android storage: {exp['location']}")
+                elif exp.get("error"):
+                    result["export_warning"] = exp["error"]
+                    log(f"[warn] ZIP export failed: {exp['error']}")
+            except Exception as exc:
+                result["export_warning"] = str(exc)
+                log(f"[warn] ZIP export error: {exc}")
+
+        log(f"ZIP ready: {os.path.basename(zip_path)}")
+        return result
+    finally:
+        shutil.rmtree(batch_dir, ignore_errors=True)
 
 
 def list_downloads():

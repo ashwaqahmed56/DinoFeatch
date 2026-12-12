@@ -3,21 +3,27 @@ DinoFetch — Flask web server for phone browser (WiFi LAN) and Android WebView 
 
 Run from source : python app.py
 """
+import json
 import os
 import socket
 import sys
 import threading
+import time
+import urllib.request
 import uuid
 import webbrowser
 
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 
 from media_downloader import (
+    ANDROID_DIAGNOSTICS,
     BASE_DIR,
     FFMPEG_EXE,
     PLATFORM_FOLDERS,
     detect_platform,
     download,
+    download_batch_zip,
+    inspect_playlist,
     is_android,
     list_downloads,
 )
@@ -26,6 +32,8 @@ APP_NAME = "DinoFetch"
 VERSION = "2.0"
 PREFERRED_PORT = 5000
 MAX_FINISHED_JOBS = 100
+MAX_JOB_LOGS = 300
+GITHUB_RELEASE_API = "https://api.github.com/repos/ashwaqahmed56/DinoFeatch/releases/tags/v2.0"
 
 
 def _find_web_root() -> str:
@@ -49,6 +57,20 @@ def _find_web_root() -> str:
 
 WEB_ROOT = _find_web_root()
 
+
+def _load_build_info() -> dict:
+    path = os.path.join(WEB_ROOT, "build_info.json")
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            pass
+    return {"version": VERSION, "version_code": 0}
+
+
+BUILD_INFO = _load_build_info()
+
 app = Flask(
     __name__,
     template_folder=os.path.join(WEB_ROOT, "templates"),
@@ -65,6 +87,19 @@ def _prune_jobs_locked() -> None:
     if excess > 0:
         for jid in finished[:excess]:
             jobs.pop(jid, None)
+
+
+def _append_log(job_id: str, message: str) -> None:
+    stamp = time.strftime("%H:%M:%S")
+    line = f"[{stamp}] {message}"
+    with jobs_lock:
+        j = jobs.get(job_id)
+        if not j:
+            return
+        logs = j.setdefault("logs", [])
+        logs.append(line)
+        if len(logs) > MAX_JOB_LOGS:
+            del logs[: len(logs) - MAX_JOB_LOGS]
 
 
 def get_lan_ip():
@@ -91,7 +126,6 @@ def pick_port(start: int = PREFERRED_PORT) -> int:
     return start
 
 
-# Minimal page used only if the UI assets did not make it into a build.
 FALLBACK_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>dinofetch://v2.0</title>
@@ -186,10 +220,50 @@ def api_info():
     return jsonify({
         "app": APP_NAME,
         "version": VERSION,
+        "version_code": BUILD_INFO.get("version_code", 0),
         "android": android,
         "ffmpeg": bool(FFMPEG_EXE),
         "save_location": "Download/DinoFetch" if android else BASE_DIR,
+        "diagnostics": list(ANDROID_DIAGNOSTICS),
     })
+
+
+@app.route("/api/check-update")
+def api_check_update():
+    try:
+        req = urllib.request.Request(
+            GITHUB_RELEASE_API,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "DinoFetch/2.0"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        assets = data.get("assets") or []
+        apk_asset = next((a for a in assets if str(a.get("name", "")).endswith(".apk")), None)
+        if not apk_asset:
+            return jsonify({"ok": False, "error": "No APK asset found in latest release"}), 404
+        return jsonify({
+            "ok": True,
+            "tag": data.get("tag_name", "v2.0"),
+            "name": apk_asset.get("name"),
+            "size_mb": round((apk_asset.get("size") or 0) / 1024 / 1024, 2),
+            "updated_at": apk_asset.get("updated_at"),
+            "download_url": apk_asset.get("browser_download_url"),
+            "release_url": data.get("html_url"),
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 502
+
+
+@app.route("/api/playlist", methods=["POST"])
+def api_playlist():
+    data = request.get_json(force=True, silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON request body"}), 400
+    url = str(data.get("url") or "").strip()
+    if not url:
+        return jsonify({"error": "Paste a link first"}), 400
+    res = inspect_playlist(url)
+    return jsonify(res), (200 if res.get("success") else 400)
 
 
 @app.route("/api/download", methods=["POST"])
@@ -198,15 +272,20 @@ def api_download():
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid JSON request body"}), 400
 
+    items = data.get("items")
     url = str(data.get("url") or "").strip()
     platform = str(data.get("platform") or "auto").strip().lower()
     mode = str(data.get("mode") or "video").strip().lower()
     quality = str(data.get("quality") or "192").strip()
+    playlist_title = str(data.get("playlist_title") or "playlist").strip()
 
-    if not url:
+    is_batch = isinstance(items, list) and len(items) > 0
+    if not is_batch and not url:
         return jsonify({"error": "Paste a link first"}), 400
+
+    sample_url = str(items[0].get("url") or "") if is_batch and isinstance(items[0], dict) else url
     if platform == "auto" or platform not in PLATFORM_FOLDERS:
-        platform = detect_platform(url)
+        platform = detect_platform(sample_url)
         if platform == "unknown":
             platform = "youtube"
     if mode not in ("audio", "video"):
@@ -235,12 +314,16 @@ def api_download():
         jobs[job_id] = {
             "status": "starting",
             "progress": 0,
-            "url": url,
+            "url": sample_url,
             "platform": platform,
             "mode": mode,
             "filename": "",
+            "logs": [],
             "result": None,
         }
+
+    def log_cb(msg: str):
+        _append_log(job_id, msg)
 
     def progress_cb(ev):
         with jobs_lock:
@@ -255,7 +338,7 @@ def api_download():
                     j["filename"] = ev["filename"]
             elif ev.get("status") == "processing":
                 j["status"] = "processing"
-                j["progress"] = 100
+                j["progress"] = ev.get("percent") if ev.get("percent") is not None else 100
                 if ev.get("filename"):
                     j["filename"] = ev["filename"]
 
@@ -264,43 +347,65 @@ def api_download():
             with jobs_lock:
                 if job_id in jobs:
                     jobs[job_id]["status"] = "downloading"
-            res = download(
-                url,
-                platform=platform,
-                mode=mode,
-                quality=quality,
-                start=start,
-                end=end,
-                progress_callback=progress_cb,
-                quiet=True,
-            )
+            if is_batch:
+                res = download_batch_zip(
+                    items,
+                    playlist_title=playlist_title,
+                    platform=platform,
+                    mode=mode,
+                    quality=quality,
+                    progress_callback=progress_cb,
+                    log_callback=log_cb,
+                )
+            else:
+                res = download(
+                    url,
+                    platform=platform,
+                    mode=mode,
+                    quality=quality,
+                    start=start,
+                    end=end,
+                    progress_callback=progress_cb,
+                    log_callback=log_cb,
+                    quiet=True,
+                )
             with jobs_lock:
                 if job_id in jobs:
                     jobs[job_id]["result"] = res
                     jobs[job_id]["status"] = "done" if res.get("success") else "error"
                     jobs[job_id]["progress"] = 100
         except Exception as e:
+            _append_log(job_id, f"[error] {e}")
             with jobs_lock:
                 if job_id in jobs:
                     jobs[job_id]["status"] = "error"
                     jobs[job_id]["result"] = {"success": False, "error": str(e)}
 
     threading.Thread(target=worker, daemon=True).start()
-    return jsonify({"job_id": job_id, "platform": platform, "mode": mode})
+    return jsonify({"job_id": job_id, "platform": platform, "mode": mode, "batch": is_batch})
 
 
 @app.route("/api/status/<job_id>")
 def api_status(job_id):
+    since_raw = request.args.get("since", "0")
+    try:
+        since = max(0, int(since_raw))
+    except ValueError:
+        since = 0
+
     with jobs_lock:
         j = jobs.get(job_id)
         if not j:
             return jsonify({"error": "unknown job"}), 404
+        all_logs = j.get("logs", [])
         out = {
             "status": j["status"],
             "progress": j.get("progress", 0),
             "platform": j.get("platform"),
             "mode": j.get("mode"),
             "filename": j.get("filename", ""),
+            "logs": all_logs[since:],
+            "log_count": len(all_logs),
         }
         if j["status"] in ("done", "error"):
             out["result"] = j.get("result")

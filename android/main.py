@@ -20,6 +20,13 @@ if APP_ROOT not in sys.path:
 os.chdir(APP_ROOT)
 
 try:
+    from jnius import autoclass
+
+    autoclass("org.kivy.android.PythonActivity").mOpenExternalLinksInBrowser = True
+except Exception as exc:
+    print("External link setup skipped:", exc, flush=True)
+
+try:
     from android_storage import ensure_runtime_permissions
 
     ensure_runtime_permissions()

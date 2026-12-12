@@ -11,6 +11,7 @@ _MIME_TYPES = {
     ".webm": "video/webm",
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
+    ".zip": "application/zip",
 }
 _CHUNK_SIZE = 64 * 1024
 

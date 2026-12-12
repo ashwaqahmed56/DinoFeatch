@@ -28,7 +28,7 @@ body{
   background-size:28px 28px;
   padding-bottom:48px;
 }
-.wrap{max-width:600px;margin:0 auto;padding:0 14px}
+.wrap{max-width:640px;margin:0 auto;padding:0 14px}
 /* boot header */
 .boot{border:1px solid var(--line);background:rgba(10,15,26,.92);border-radius:10px;
   margin:16px 0 12px;padding:14px 16px;box-shadow:0 0 24px rgba(0,255,136,.07)}
@@ -42,7 +42,8 @@ body{
 /* sections */
 .sec{border:1px solid var(--line);background:rgba(10,15,26,.92);border-radius:10px;margin-top:12px;overflow:hidden}
 .sec-h{padding:10px 14px;border-bottom:1px solid var(--line);color:var(--cyn);
-  font-size:12px;letter-spacing:1px;background:rgba(0,229,255,.04)}
+  font-size:12px;letter-spacing:1px;background:rgba(0,229,255,.04);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sec-h .act{cursor:pointer;color:var(--grn);font-weight:bold;background:none;border:0;font-family:inherit;font-size:12px}
 .sec-b{padding:14px}
 /* target select */
 .targets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
@@ -57,9 +58,14 @@ body{
 /* inputs */
 .lbl{display:block;font-size:12px;color:var(--dim);margin:12px 0 6px}
 .lbl::before{content:'> ';color:var(--grn)}
+.urlrow{display:flex;gap:8px;align-items:stretch}
 .in{background:#02040a;border:1px solid var(--line);color:#fff;border-radius:8px;
   width:100%;padding:13px 12px;font-family:inherit;font-size:13px;outline:none}
 .in:focus{border-color:var(--grn);box-shadow:0 0 0 1px var(--grn)}
+.mini-btn{background:var(--panel2);color:var(--cyn);border:1px solid var(--line);border-radius:8px;
+  padding:0 12px;font-family:inherit;font-size:12px;font-weight:bold;cursor:pointer;white-space:nowrap}
+.mini-btn:hover{border-color:var(--cyn);color:#fff}
+.mini-btn:disabled{opacity:.5;cursor:wait}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .seg button{font-family:inherit;background:#02040a;color:var(--dim);border:1px solid var(--line);
   border-radius:8px;padding:11px;font-size:13px;font-weight:bold;cursor:pointer}
@@ -78,12 +84,27 @@ select.in{appearance:none}
 .pok{color:var(--grn);font-weight:bold}
 .perr{color:var(--red);font-weight:bold}
 .pamb{color:var(--amb);font-weight:bold}
+/* playlist queue */
+.plbox{display:none}
+.plhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.pltitle{font-size:13px;color:#fff;font-weight:bold}
+.plbtns{display:flex;gap:6px}
+.plbtns button{background:#02040a;color:var(--cyn);border:1px solid var(--line);border-radius:6px;
+  padding:4px 9px;font-family:inherit;font-size:11px;cursor:pointer}
+.pllist{max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;background:#02040a;padding:6px}
+.plrow{display:flex;align-items:flex-start;gap:10px;padding:8px 6px;border-bottom:1px solid rgba(27,39,64,.55)}
+.plrow:last-child{border-bottom:0}
+.plrow input[type=checkbox]{margin-top:3px;accent-color:var(--grn);width:16px;height:16px;flex-shrink:0}
+.plmeta{min-width:0;flex:1}
+.plname{font-size:12px;color:#fff;word-break:break-word}
+.plurl{font-size:10.5px;color:var(--dim);word-break:break-all;margin-top:2px}
 /* library */
 .f{border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;
   display:flex;align-items:center;gap:10px;background:var(--panel2)}
 .f .tag{font-size:10px;font-weight:bold;padding:3px 7px;border-radius:5px;flex-shrink:0;text-transform:uppercase}
 .tag.mp3,.tag.m4a{background:rgba(0,255,136,.15);color:var(--grn);border:1px solid rgba(0,255,136,.4)}
 .tag.mp4,.tag.webm{background:rgba(0,229,255,.12);color:var(--cyn);border:1px solid rgba(0,229,255,.4)}
+.tag.zip{background:rgba(255,179,0,.15);color:var(--amb);border:1px solid rgba(255,179,0,.45)}
 .f .nm{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .f .sz{display:block;font-size:10px;color:var(--dim)}
 .f a,.f button.getbtn{color:var(--grn);text-decoration:none;border:1px solid var(--grn);border-radius:6px;
@@ -94,11 +115,22 @@ select.in{appearance:none}
 .libh{font-size:13px;color:#fff;margin:14px 2px 8px}
 .libh span{color:var(--dim);font-size:11px}
 .empty{color:var(--dim);font-size:12px;margin:0 2px 8px}
+/* live log container */
+.logbox{background:#02040a;border:1px solid var(--line);border-radius:8px;padding:10px;
+  max-height:220px;overflow-y:auto;font-size:11.5px;line-height:1.55;color:var(--txt)}
+.logline{white-space:pre-wrap;word-break:break-word;padding:1px 0}
+.logline.err{color:var(--red)}
+.logline.warn{color:var(--amb)}
+.logline.ok{color:var(--grn)}
 .note{margin-top:12px;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;
   font-size:11.5px;color:var(--dim);line-height:1.7}
 .note b{color:var(--amb)}
 footer{text-align:center;color:var(--dim);font-size:11px;margin-top:20px}
 footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);vertical-align:-1px;animation:blink 1s infinite}
+.upd-btn{background:none;border:1px solid var(--line);color:var(--cyn);border-radius:6px;padding:4px 9px;
+  font-family:inherit;font-size:11px;cursor:pointer;margin-top:8px}
+.upd-out{font-size:11px;margin-top:6px;color:var(--dim)}
+.upd-out a{color:var(--grn)}
 </style>
 </head>
 <body>
@@ -110,7 +142,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
   </div>
 
   <div class="sec">
-    <div class="sec-h">[1] SELECT TARGET</div>
+    <div class="sec-h"><span>[1] SELECT TARGET</span></div>
     <div class="sec-b">
       <div class="targets">
         <div class="tgt on" data-p="auto"><span class="id">[00]</span><span class="nm">AUTO</span></div>
@@ -119,7 +151,10 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
         <div class="tgt" data-p="facebook"><span class="id">[03]</span><span class="nm">FACEBOOK</span></div>
       </div>
       <span class="lbl">paste_url</span>
-      <input id="url" class="in" placeholder="https://..." autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="urlrow">
+        <input id="url" class="in" placeholder="https://..." autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="btnListPl" class="mini-btn" type="button" title="List videos in a playlist">LIST PL</button>
+      </div>
       <span class="lbl">mode</span>
       <div class="seg">
         <button id="bVideo" class="on" type="button">--mode=video</button>
@@ -137,34 +172,85 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
     </div>
   </div>
 
+  <div class="sec plbox" id="plBox">
+    <div class="sec-h"><span>[1B] PLAYLIST QUEUE</span><button class="act" id="plClose" type="button">[close]</button></div>
+    <div class="sec-b">
+      <div class="plhead">
+        <div class="pltitle" id="plTitle">Playlist</div>
+        <div class="plbtns">
+          <button type="button" id="plAll">select all</button>
+          <button type="button" id="plNone">none</button>
+        </div>
+      </div>
+      <div class="pllist" id="plList"></div>
+      <button class="exec" id="plDownload" type="button">$ download selected (.zip)</button>
+    </div>
+  </div>
+
   <div class="sec">
-    <div class="sec-h">[2] LOCAL STORAGE <span id="refresh" style="float:right;cursor:pointer;color:var(--grn)">[refresh]</span></div>
+    <div class="sec-h"><span>[2] LOCAL STORAGE</span><button class="act" id="refresh" type="button">[refresh]</button></div>
     <div class="sec-b" id="lib"></div>
   </div>
 
-  <div class="note" id="notebox">paths → <b>downloads/youtube</b> · <b>downloads/instagram</b> · <b>downloads/facebook</b><br>
-  auth → private reels may need <b>--cookies cookies.txt</b> via terminal.</div>
+  <div class="sec">
+    <div class="sec-h"><span>[3] LIVE LOGS</span><button class="act" id="clearLogs" type="button">[clear]</button></div>
+    <div class="sec-b">
+      <div class="logbox" id="logBox"></div>
+    </div>
+  </div>
 
-  <footer>dinofetch v2.0 // stable <span class="cur"></span></footer>
+  <div class="note" id="notebox">paths → <b>downloads/youtube</b> · <b>downloads/instagram</b> · <b>downloads/facebook</b><br>
+  playlists → paste a playlist link (or tap <b>LIST PL</b>) to list videos and download as a <b>.zip</b>.</div>
+
+  <footer>
+    dinofetch v2.0 // stable <span class="cur"></span><br>
+    <button type="button" class="upd-btn" id="chkUpdate">[check latest APK release]</button>
+    <div class="upd-out" id="updOut"></div>
+  </footer>
 </div>
 
 <script>
-let platform='auto', mode='video', isAndroid=false, pollTimer=null;
+let platform='auto', mode='video', isAndroid=false, pollTimer=null, logOffset=0;
+let playlistItems=[], playlistTitle='playlist';
+
 document.querySelectorAll('.tgt').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tgt').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); platform=t.dataset.p;
 });
+
 const bV=document.getElementById('bVideo'), bA=document.getElementById('bAudio'),
       q=document.getElementById('quality'), qlbl=document.getElementById('qlbl');
-function setMode(m){mode=m;
+function setMode(m){
+  mode=m;
   bV.classList.toggle('on',m==='video'); bA.classList.toggle('on',m==='audio');
   const audio=m==='audio'; q.style.display=audio?'block':'none'; qlbl.style.display=audio?'block':'none';
 }
 bV.onclick=()=>setMode('video'); bA.onclick=()=>setMode('audio'); setMode('video');
 
 const urlInput=document.getElementById('url'), go=document.getElementById('go'),
+      btnListPl=document.getElementById('btnListPl'),
       term=document.getElementById('term'), tline=document.getElementById('tline'),
-      tbar=document.getElementById('tbar');
+      tbar=document.getElementById('tbar'), logBox=document.getElementById('logBox'),
+      plBox=document.getElementById('plBox'), plTitleEl=document.getElementById('plTitle'),
+      plListEl=document.getElementById('plList'), plDownloadBtn=document.getElementById('plDownload');
+
+function addLog(text, kind){
+  const div=document.createElement('div');
+  const lower=String(text||'').toLowerCase();
+  let cls=kind||'';
+  if(!cls){
+    if(lower.includes('[error]')||lower.includes('err:')||lower.includes('[fail]'))cls='err';
+    else if(lower.includes('[warn]')||lower.includes('[skip]'))cls='warn';
+    else if(lower.includes('[ok]')||lower.includes('ready')||lower.includes('exported')||lower.includes('zip ready'))cls='ok';
+  }
+  div.className='logline'+(cls?' '+cls:'');
+  div.textContent=text;
+  logBox.appendChild(div);
+  while(logBox.children.length>250) logBox.removeChild(logBox.firstChild);
+  logBox.scrollTop=logBox.scrollHeight;
+}
+
+document.getElementById('clearLogs').onclick=()=>{logBox.textContent='';};
 
 function renderBar(p){
   const clamped=Math.max(0,Math.min(100,Number(p)||0));
@@ -181,73 +267,204 @@ function setTermLine(cls, text){
   tline.appendChild(sp);
 }
 
-async function startDownload(){
+function looksLikePlaylist(u){
+  const s=String(u||'').toLowerCase();
+  return s.includes('/playlist')||s.includes('list=');
+}
+
+async function fetchPlaylist(){
   const url=urlInput.value.trim();
   if(!url){term.style.display='block';setTermLine('perr','ERR: empty_url — paste a link first');return;}
-  if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
-  go.disabled=true; term.style.display='block';
-  setTermLine('','> fetching :: '+url.slice(0,60));
+  btnListPl.disabled=true;
+  go.disabled=true;
+  term.style.display='block';
+  setTermLine('pamb','> scanning playlist videos...');
   tbar.textContent=renderBar(0);
+  addLog('> Inspecting playlist: '+url);
+  try{
+    const r=await fetch('/api/playlist',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url})
+    });
+    let d={};
+    try{d=await r.json();}catch(_e){d={error:'HTTP '+r.status};}
+    if(!r.ok||!d.success){
+      const msg=d.error||('HTTP '+r.status);
+      setTermLine('perr','ERR: '+msg);
+      addLog('[error] Playlist inspect failed: '+msg,'err');
+      return;
+    }
+    playlistItems=d.entries||[];
+    playlistTitle=d.title||'playlist';
+    renderPlaylistQueue();
+    plBox.style.display='block';
+    setTermLine('pok','[OK] listed '+playlistItems.length+' video(s) — select and download ZIP below');
+    addLog('Listed '+playlistItems.length+' video(s) from "'+playlistTitle+'"','ok');
+  }catch(err){
+    setTermLine('perr','ERR: '+(err.message||'network error'));
+    addLog('[error] '+(err.message||'network error'),'err');
+  }finally{
+    btnListPl.disabled=false;
+    go.disabled=false;
+  }
+}
+
+function renderPlaylistQueue(){
+  plTitleEl.textContent=playlistTitle+' ('+playlistItems.length+' videos)';
+  plListEl.textContent='';
+  playlistItems.forEach((item, idx)=>{
+    const row=document.createElement('label');
+    row.className='plrow';
+    const cb=document.createElement('input');
+    cb.type='checkbox';
+    cb.checked=true;
+    cb.dataset.idx=String(idx);
+
+    const meta=document.createElement('div');
+    meta.className='plmeta';
+    const nm=document.createElement('div');
+    nm.className='plname';
+    nm.textContent=String(item.index||(idx+1))+'. '+item.title+(item.duration?' ['+item.duration+']':'');
+    const u=document.createElement('div');
+    u.className='plurl';
+    u.textContent=item.url;
+
+    meta.appendChild(nm);
+    meta.appendChild(u);
+    row.appendChild(cb);
+    row.appendChild(meta);
+    plListEl.appendChild(row);
+  });
+}
+
+document.getElementById('plAll').onclick=()=>{
+  plListEl.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=true);
+};
+document.getElementById('plNone').onclick=()=>{
+  plListEl.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=false);
+};
+document.getElementById('plClose').onclick=()=>{plBox.style.display='none';};
+
+async function startBatchDownload(){
+  const selected=[];
+  plListEl.querySelectorAll('input[type=checkbox]').forEach(c=>{
+    if(c.checked){
+      const item=playlistItems[Number(c.dataset.idx)];
+      if(item) selected.push(item);
+    }
+  });
+  if(!selected.length){
+    term.style.display='block';
+    setTermLine('perr','ERR: select at least 1 video from the playlist');
+    return;
+  }
+  await runDownloadRequest({
+    items:selected,
+    playlist_title:playlistTitle,
+    platform,
+    mode,
+    quality:q.value,
+    zip_output:true
+  }, selected.length+' selected playlist video(s) -> ZIP');
+}
+
+async function runDownloadRequest(payload, label){
+  if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+  logOffset=0;
+  go.disabled=true;
+  plDownloadBtn.disabled=true;
+  term.style.display='block';
+  setTermLine('','> fetching :: '+label);
+  tbar.textContent=renderBar(0);
+  addLog('> Starting job: '+label);
   try{
     const r=await fetch('/api/download',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({url,platform,mode,quality:q.value})
+      body:JSON.stringify(payload)
     });
     let d={};
     try{d=await r.json();}catch(_e){d={error:'Server returned HTTP '+r.status};}
     if(!r.ok||d.error){
-      setTermLine('perr','ERR: '+(d.error||('HTTP '+r.status)));
+      const msg=d.error||('HTTP '+r.status);
+      setTermLine('perr','ERR: '+msg);
+      addLog('[error] '+msg,'err');
       go.disabled=false;
+      plDownloadBtn.disabled=false;
       return;
     }
     poll(d.job_id);
   }catch(err){
     setTermLine('perr','ERR: '+(err.message||'network error'));
+    addLog('[error] '+(err.message||'network error'),'err');
     go.disabled=false;
+    plDownloadBtn.disabled=false;
   }
 }
 
+async function startDownload(){
+  const url=urlInput.value.trim();
+  if(!url){term.style.display='block';setTermLine('perr','ERR: empty_url — paste a link first');return;}
+  if(looksLikePlaylist(url)){
+    await fetchPlaylist();
+    return;
+  }
+  await runDownloadRequest({url,platform,mode,quality:q.value}, url.slice(0,60));
+}
+
+btnListPl.onclick=fetchPlaylist;
 go.onclick=startDownload;
+plDownloadBtn.onclick=startBatchDownload;
 urlInput.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();if(!go.disabled)startDownload();}});
 
 function poll(id){
   pollTimer=setInterval(async()=>{
     try{
-      const r=await fetch('/api/status/'+encodeURIComponent(id));
+      const r=await fetch('/api/status/'+encodeURIComponent(id)+'?since='+logOffset);
       let j={};
       try{j=await r.json();}catch(_e){j={error:'HTTP '+r.status};}
       if(!r.ok){
-        clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
         setTermLine('perr','[FAIL] '+(j.error||('HTTP '+r.status)));
+        addLog('[error] '+(j.error||('HTTP '+r.status)),'err');
         return;
+      }
+      if(Array.isArray(j.logs)&&j.logs.length){
+        j.logs.forEach(line=>addLog(line));
+        logOffset=j.log_count||logOffset+j.logs.length;
       }
       const p=j.progress||0;
       tbar.textContent=renderBar(p);
       if(j.status==='processing'){
-        setTermLine('pamb','> processing (converting / merging)...');
+        setTermLine('pamb','> processing '+(j.filename?j.filename.slice(0,55):'(converting / packaging)...'));
       }else if(j.filename){
         setTermLine('','> '+j.filename.slice(0,70));
       }
       if(j.status==='done'){
-        clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
         const res=j.result||{};
+        let doneMsg='[OK] done';
         if(res.public_folder){
-          setTermLine('pok','[OK] saved to '+res.public_folder+(res.export_warning?' ('+res.export_warning+')':''));
-        }else{
-          setTermLine('pok','[OK] done');
+          doneMsg='[OK] saved to '+res.public_folder+(res.export_warning?' ('+res.export_warning+')':'');
+        }else if(res.zip_file){
+          doneMsg='[OK] ZIP created ('+(res.downloaded_count||0)+' files)';
         }
+        setTermLine('pok',doneMsg);
+        addLog(doneMsg,'ok');
         loadLib();
       }else if(j.status==='error'){
-        clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
         const err=(j.result&&j.result.error)||'download failed';
         setTermLine('perr','[FAIL] '+String(err).slice(0,180));
+        addLog('[FAIL] '+err,'err');
       }
     }catch(err){
-      clearInterval(pollTimer);pollTimer=null;go.disabled=false;
+      clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
       setTermLine('perr','[FAIL] '+(err.message||'connection lost'));
+      addLog('[error] '+(err.message||'connection lost'),'err');
     }
-  },1200);
+  },1000);
 }
 
 async function exportToAndroid(p, name, btn){
@@ -260,13 +477,16 @@ async function exportToAndroid(p, name, btn){
     const d=await r.json();
     if(r.ok&&d.exported){
       setTermLine('pok','[OK] saved to '+d.location);
+      addLog('Exported '+name+' -> '+d.location,'ok');
       btn.textContent='SAVED';
     }else{
       setTermLine('perr','[FAIL] '+(d.error||('HTTP '+r.status)));
+      addLog('[error] Export failed: '+(d.error||r.status),'err');
       btn.textContent=orig;
     }
   }catch(err){
     setTermLine('perr','[FAIL] '+(err.message||'export failed'));
+    addLog('[error] '+(err.message||'export failed'),'err');
     btn.textContent=orig;
   }finally{
     setTimeout(()=>{btn.disabled=false;if(btn.textContent==='SAVED')btn.textContent=orig;},1800);
@@ -344,7 +564,31 @@ async function loadLib(){
   }
 }
 
+document.getElementById('chkUpdate').onclick=async()=>{
+  const out=document.getElementById('updOut');
+  out.textContent='Checking GitHub Releases...';
+  try{
+    const r=await fetch('/api/check-update');
+    const d=await r.json();
+    if(!r.ok||!d.ok){
+      out.textContent='Update check failed: '+(d.error||('HTTP '+r.status));
+      return;
+    }
+    out.textContent='';
+    out.appendChild(document.createTextNode('Latest '+d.name+' ('+d.size_mb+' MB) — '));
+    const a=document.createElement('a');
+    a.href=d.download_url;
+    a.target='_blank';
+    a.rel='noopener';
+    a.textContent='Download APK';
+    out.appendChild(a);
+  }catch(err){
+    out.textContent='Update check error: '+(err.message||err);
+  }
+};
+
 async function init(){
+  addLog('DinoFetch UI initialized');
   try{
     const r=await fetch('/api/info');
     if(r.ok){
@@ -359,15 +603,22 @@ async function init(){
       add('engine '); add('yt-dlp',true);
       add(' · ffmpeg '); add(info.ffmpeg?'yes':'no',true);
       add(' · out '); add(info.ffmpeg?'mp4|mp3':'mp4|m4a',true);
+      if(info.version_code){add(' · build '); add('#'+info.version_code,true);}
       add(' · status ');
       const st=document.createElement('b');
       st.style.color='var(--grn)';
       st.textContent=isAndroid?'ANDROID':'ONLINE';
       sys.appendChild(st);
 
+      if(Array.isArray(info.diagnostics)){
+        info.diagnostics.forEach(line=>addLog('[sys] '+line));
+      }else{
+        addLog('[sys] ffmpeg='+(info.ffmpeg?'ready':'not found')+' android='+isAndroid);
+      }
+
       const note=document.getElementById('notebox');
       if(isAndroid){
-        note.innerHTML='android downloads → <b>Download/DinoFetch/youtube</b> · <b>instagram</b> · <b>facebook</b><br>files export automatically to your phone\'s Downloads folder (tap <b>SAVE</b> to re-export).';
+        note.innerHTML='android downloads → <b>Download/DinoFetch/youtube</b> · <b>instagram</b> · <b>facebook</b><br>playlists → paste a playlist link (or tap <b>LIST PL</b>) to list videos & download a <b>.zip</b> directly to Downloads.';
       }
     }
   }catch(_e){}
