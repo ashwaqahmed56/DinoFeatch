@@ -63,9 +63,11 @@ body{
   width:100%;padding:13px 12px;font-family:inherit;font-size:13px;outline:none}
 .in:focus{border-color:var(--grn);box-shadow:0 0 0 1px var(--grn)}
 .mini-btn{background:var(--panel2);color:var(--cyn);border:1px solid var(--line);border-radius:8px;
-  padding:0 12px;font-family:inherit;font-size:12px;font-weight:bold;cursor:pointer;white-space:nowrap}
+  padding:8px 12px;font-family:inherit;font-size:12px;font-weight:bold;cursor:pointer;white-space:nowrap}
 .mini-btn:hover{border-color:var(--cyn);color:#fff}
 .mini-btn:disabled{opacity:.5;cursor:wait}
+.mini-btn.danger{color:var(--red);border-color:rgba(255,51,85,.45)}
+.mini-btn.ok{color:var(--grn);border-color:rgba(0,255,136,.5)}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .seg button{font-family:inherit;background:#02040a;color:var(--dim);border:1px solid var(--line);
   border-radius:8px;padding:11px;font-size:13px;font-weight:bold;cursor:pointer}
@@ -98,6 +100,15 @@ select.in{appearance:none}
 .plmeta{min-width:0;flex:1}
 .plname{font-size:12px;color:#fff;word-break:break-word}
 .plurl{font-size:10.5px;color:var(--dim);word-break:break-all;margin-top:2px}
+/* cookies panel */
+.auth-badge{font-size:11px;padding:2px 7px;border-radius:5px;font-weight:bold;border:1px solid var(--line);color:var(--dim)}
+.auth-badge.on{color:var(--grn);border-color:rgba(0,255,136,.5);background:rgba(0,255,136,.12)}
+.auth-body{display:none}
+.auth-body.open{display:block}
+.auth-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
+.auth-tip{margin-top:10px;font-size:11px;color:var(--dim);line-height:1.55;border-left:2px solid var(--line);padding-left:10px}
+.auth-tip b{color:var(--amb)}
 /* library */
 .f{border:1px solid var(--line);border-radius:8px;padding:9px 10px;margin-bottom:8px;
   display:flex;align-items:center;gap:10px;background:var(--panel2)}
@@ -188,6 +199,39 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
   </div>
 
   <div class="sec">
+    <div class="sec-h" id="authToggle" style="cursor:pointer">
+      <span>[1C] AUTH / COOKIES <span class="auth-badge" id="authBadge">NONE</span></span>
+      <button class="act" type="button" id="authToggleBtn">[show]</button>
+    </div>
+    <div class="sec-b auth-body" id="authBody">
+      <div id="browserWrap" style="display:none">
+        <span class="lbl" style="margin-top:0">pc_browser_cookies</span>
+        <select id="browserSel" class="in"></select>
+      </div>
+      <span class="lbl" style="margin-top:6px">import_cookies_txt</span>
+      <div class="auth-actions">
+        <button type="button" class="mini-btn ok" id="btnPickCookies" style="display:none">Pick cookies.txt</button>
+        <input type="file" id="cookieFile" accept=".txt,text/plain" style="display:none">
+        <button type="button" class="mini-btn ok" id="btnUploadCookies">Upload cookies.txt</button>
+        <button type="button" class="mini-btn danger" id="btnClearCookies">Clear</button>
+      </div>
+      <span class="lbl">or_paste_cookies_txt</span>
+      <textarea id="cookiePaste" class="in" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com	TRUE	/	TRUE	..."></textarea>
+      <div class="auth-actions">
+        <button type="button" class="mini-btn ok" id="btnSaveCookies">Save pasted cookies</button>
+      </div>
+      <div id="authMsg" style="font-size:11.5px;margin-top:8px;color:var(--dim)"></div>
+      <div class="auth-tip">
+        <b>Ban-safe mode:</b> playlists &amp; videos always try <b>without cookies first</b>; cookies are only used at the end for skipped/failed videos (still use a secondary YouTube account):<br>
+        1. Open an <b>Incognito/Private</b> browser window and sign in to YouTube.<br>
+        2. In that same tab, visit <b>youtube.com/robots.txt</b>.<br>
+        3. Export cookies using <b>Get cookies.txt LOCALLY</b> (Chrome) or <b>cookies.txt</b> (Firefox), then close the incognito window immediately.<br>
+        4. Pick or paste that file here (playlist tracks also pause 5–8s automatically).
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
     <div class="sec-h"><span>[2] LOCAL STORAGE</span><button class="act" id="refresh" type="button">[refresh]</button></div>
     <div class="sec-b" id="lib"></div>
   </div>
@@ -232,7 +276,130 @@ const urlInput=document.getElementById('url'), go=document.getElementById('go'),
       term=document.getElementById('term'), tline=document.getElementById('tline'),
       tbar=document.getElementById('tbar'), logBox=document.getElementById('logBox'),
       plBox=document.getElementById('plBox'), plTitleEl=document.getElementById('plTitle'),
-      plListEl=document.getElementById('plList'), plDownloadBtn=document.getElementById('plDownload');
+      plListEl=document.getElementById('plList'), plDownloadBtn=document.getElementById('plDownload'),
+      authBody=document.getElementById('authBody'), authToggleBtn=document.getElementById('authToggleBtn'),
+      authBadge=document.getElementById('authBadge'), authMsg=document.getElementById('authMsg'),
+      browserWrap=document.getElementById('browserWrap'), browserSel=document.getElementById('browserSel'),
+      btnPickCookies=document.getElementById('btnPickCookies'), btnUploadCookies=document.getElementById('btnUploadCookies'),
+      cookieFile=document.getElementById('cookieFile'), cookiePaste=document.getElementById('cookiePaste');
+
+function toggleAuth(forceOpen){
+  const open=forceOpen!==undefined?forceOpen:!authBody.classList.contains('open');
+  authBody.classList.toggle('open',open);
+  authToggleBtn.textContent=open?'[hide]':'[show]';
+}
+document.getElementById('authToggle').onclick=()=>toggleAuth();
+
+function selectedBrowser(){
+  if(isAndroid||!browserSel.value)return '';
+  return browserSel.value;
+}
+
+async function refreshCookiesStatus(){
+  try{
+    const r=await fetch('/api/cookies');
+    if(!r.ok)return;
+    const d=await r.json();
+    if(d.configured){
+      authBadge.textContent='ACTIVE ('+d.cookie_count+')';
+      authBadge.classList.add('on');
+      const ytNote=d.youtube_cookies?(' · '+d.youtube_cookies+' YouTube/Google'):' · no YouTube cookies detected';
+      authMsg.textContent='Saved cookies.txt: '+d.cookie_count+' cookie(s)'+ytNote;
+    }else{
+      authBadge.textContent='NONE';
+      authBadge.classList.remove('on');
+      authMsg.textContent='No cookies.txt loaded yet.';
+    }
+    if(!isAndroid&&Array.isArray(d.desktop_browsers)&&d.desktop_browsers.length){
+      browserWrap.style.display='block';
+      const cur=browserSel.value;
+      browserSel.textContent='';
+      const defOpt=document.createElement('option');
+      defOpt.value='';
+      defOpt.textContent='Use saved cookies.txt (or none)';
+      browserSel.appendChild(defOpt);
+      d.desktop_browsers.forEach(b=>{
+        const opt=document.createElement('option');
+        opt.value=b;
+        opt.textContent='Read from PC browser: '+b;
+        browserSel.appendChild(opt);
+      });
+      if(cur)browserSel.value=cur;
+    }
+  }catch(_e){}
+}
+
+btnPickCookies.onclick=async()=>{
+  btnPickCookies.disabled=true;
+  authMsg.textContent='Opening Android file picker...';
+  try{
+    const r=await fetch('/api/cookies/pick',{method:'POST'});
+    const d=await r.json();
+    if(r.ok&&d.ok){
+      addLog('Loaded cookies.txt ('+d.cookie_count+' cookies)','ok');
+      await refreshCookiesStatus();
+    }else{
+      authMsg.textContent='ERR: '+(d.error||('HTTP '+r.status));
+      addLog('[warn] Cookies pick: '+(d.error||r.status),'warn');
+    }
+  }catch(err){
+    authMsg.textContent='ERR: '+(err.message||err);
+  }finally{
+    btnPickCookies.disabled=false;
+  }
+};
+
+btnUploadCookies.onclick=()=>cookieFile.click();
+cookieFile.onchange=async()=>{
+  const file=cookieFile.files&&cookieFile.files[0];
+  if(!file)return;
+  const fd=new FormData();
+  fd.append('file',file);
+  authMsg.textContent='Uploading cookies.txt...';
+  try{
+    const r=await fetch('/api/cookies',{method:'POST',body:fd});
+    const d=await r.json();
+    if(r.ok&&d.ok){
+      addLog('Saved uploaded cookies.txt ('+d.cookie_count+' cookies)','ok');
+      await refreshCookiesStatus();
+    }else{
+      authMsg.textContent='ERR: '+(d.error||('HTTP '+r.status));
+    }
+  }catch(err){
+    authMsg.textContent='ERR: '+(err.message||err);
+  }finally{
+    cookieFile.value='';
+  }
+};
+
+document.getElementById('btnSaveCookies').onclick=async()=>{
+  const content=cookiePaste.value.trim();
+  if(!content){authMsg.textContent='ERR: paste cookies.txt contents first';return;}
+  authMsg.textContent='Validating cookies...';
+  try{
+    const r=await fetch('/api/cookies',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({content})
+    });
+    const d=await r.json();
+    if(r.ok&&d.ok){
+      cookiePaste.value='';
+      addLog('Saved pasted cookies ('+d.cookie_count+' cookies)','ok');
+      await refreshCookiesStatus();
+    }else{
+      authMsg.textContent='ERR: '+(d.error||('HTTP '+r.status));
+    }
+  }catch(err){
+    authMsg.textContent='ERR: '+(err.message||err);
+  }
+};
+
+document.getElementById('btnClearCookies').onclick=async()=>{
+  await fetch('/api/cookies',{method:'DELETE'});
+  addLog('Cleared saved cookies.txt','warn');
+  await refreshCookiesStatus();
+};
 
 function addLog(text, kind){
   const div=document.createElement('div');
@@ -285,7 +452,7 @@ async function fetchPlaylist(){
     const r=await fetch('/api/playlist',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({url})
+      body:JSON.stringify({url,browser:selectedBrowser()})
     });
     let d={};
     try{d=await r.json();}catch(_e){d={error:'HTTP '+r.status};}
@@ -293,6 +460,7 @@ async function fetchPlaylist(){
       const msg=d.error||('HTTP '+r.status);
       setTermLine('perr','ERR: '+msg);
       addLog('[error] Playlist inspect failed: '+msg,'err');
+      if(msg.toLowerCase().includes('bot')||msg.toLowerCase().includes('sign in'))toggleAuth(true);
       return;
     }
     playlistItems=d.entries||[];
@@ -365,6 +533,7 @@ async function startBatchDownload(){
     platform,
     mode,
     quality:q.value,
+    browser:selectedBrowser(),
     zip_output:true
   }, selected.length+' selected playlist video(s) -> ZIP');
 }
@@ -410,7 +579,7 @@ async function startDownload(){
     await fetchPlaylist();
     return;
   }
-  await runDownloadRequest({url,platform,mode,quality:q.value}, url.slice(0,60));
+  await runDownloadRequest({url,platform,mode,quality:q.value,browser:selectedBrowser()}, url.slice(0,60));
 }
 
 btnListPl.onclick=fetchPlaylist;
@@ -445,10 +614,11 @@ function poll(id){
         clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
         const res=j.result||{};
         let doneMsg='[OK] done';
+        const extra=res.cookie_recovered_count?(' ('+res.cookie_recovered_count+' via cookies)'):'';
         if(res.public_folder){
-          doneMsg='[OK] saved to '+res.public_folder+(res.export_warning?' ('+res.export_warning+')':'');
+          doneMsg='[OK] saved to '+res.public_folder+extra+(res.export_warning?' ('+res.export_warning+')':'');
         }else if(res.zip_file){
-          doneMsg='[OK] ZIP created ('+(res.downloaded_count||0)+' files)';
+          doneMsg='[OK] ZIP created ('+(res.downloaded_count||0)+' files'+extra+')';
         }
         setTermLine('pok',doneMsg);
         addLog(doneMsg,'ok');
@@ -458,6 +628,8 @@ function poll(id){
         const err=(j.result&&j.result.error)||'download failed';
         setTermLine('perr','[FAIL] '+String(err).slice(0,180));
         addLog('[FAIL] '+err,'err');
+        const low=String(err).toLowerCase();
+        if(low.includes('bot')||low.includes('sign in')||low.includes('cookie'))toggleAuth(true);
       }
     }catch(err){
       clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
@@ -594,6 +766,9 @@ async function init(){
     if(r.ok){
       const info=await r.json();
       isAndroid=Boolean(info.android);
+      btnPickCookies.style.display=isAndroid?'inline-block':'none';
+      btnUploadCookies.style.display=isAndroid?'none':'inline-block';
+
       const sys=document.getElementById('sysinfo');
       sys.textContent='';
       const add=(t,b)=>{
@@ -618,10 +793,11 @@ async function init(){
 
       const note=document.getElementById('notebox');
       if(isAndroid){
-        note.innerHTML='android downloads → <b>Download/DinoFetch/youtube</b> · <b>instagram</b> · <b>facebook</b><br>playlists → paste a playlist link (or tap <b>LIST PL</b>) to list videos & download a <b>.zip</b> directly to Downloads.';
+        note.innerHTML='android downloads → <b>Download/DinoFetch/youtube</b> · <b>instagram</b> · <b>facebook</b><br>playlists → paste a playlist link (or tap <b>LIST PL</b>) to list videos &amp; download a <b>.zip</b> directly to Downloads.';
       }
     }
   }catch(_e){}
+  await refreshCookiesStatus();
   loadLib();
 }
 

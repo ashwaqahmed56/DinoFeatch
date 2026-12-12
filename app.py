@@ -20,12 +20,15 @@ from media_downloader import (
     BASE_DIR,
     FFMPEG_EXE,
     PLATFORM_FOLDERS,
+    clear_cookies,
     detect_platform,
     download,
     download_batch_zip,
+    get_cookies_status,
     inspect_playlist,
     is_android,
     list_downloads,
+    save_cookies_text,
 )
 
 APP_NAME = "DinoFetch"
@@ -33,6 +36,7 @@ VERSION = "2.0"
 PREFERRED_PORT = 5000
 MAX_FINISHED_JOBS = 100
 MAX_JOB_LOGS = 300
+ALLOWED_DESKTOP_BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "vivaldi")
 GITHUB_RELEASE_API = "https://api.github.com/repos/ashwaqahmed56/DinoFeatch/releases/tags/v2.0"
 
 
@@ -254,6 +258,59 @@ def api_check_update():
         return jsonify({"ok": False, "error": str(exc)}), 502
 
 
+def _resolve_desktop_browser(raw_browser) -> str | None:
+    if is_android():
+        return None
+    b = str(raw_browser or "").strip().lower()
+    return b if b in ALLOWED_DESKTOP_BROWSERS else None
+
+
+@app.route("/api/cookies", methods=["GET", "POST", "DELETE"])
+def api_cookies():
+    if request.method == "GET":
+        st = get_cookies_status()
+        st["desktop_browsers"] = [] if is_android() else list(ALLOWED_DESKTOP_BROWSERS)
+        return jsonify(st)
+    if request.method == "DELETE":
+        return jsonify(clear_cookies())
+
+    raw_text = None
+    if "file" in request.files:
+        f = request.files["file"]
+        raw_text = f.read(2 * 1024 * 1024 + 1).decode("utf-8", errors="replace")
+        if len(raw_text) > 2 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "cookies.txt exceeds 2 MB limit"}), 400
+    else:
+        data = request.get_json(force=True, silent=True)
+        if isinstance(data, dict):
+            raw_text = str(data.get("content") or "")
+
+    if raw_text is None:
+        return jsonify({"ok": False, "error": "Provide a cookies.txt file or paste cookies text"}), 400
+
+    try:
+        saved = save_cookies_text(raw_text)
+        return jsonify({"ok": True, "configured": True, **saved})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@app.route("/api/cookies/pick", methods=["POST"])
+def api_cookies_pick():
+    if not is_android():
+        return jsonify({"ok": False, "error": "Native document picker is Android-only"}), 400
+    try:
+        from android_storage import pick_cookies_file_via_picker
+
+        picked = pick_cookies_file_via_picker()
+        if not picked.get("picked"):
+            return jsonify({"ok": False, "error": picked.get("error") or "No file picked"}), 400
+        saved = save_cookies_text(picked["content"])
+        return jsonify({"ok": True, "configured": True, **saved})
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
 @app.route("/api/playlist", methods=["POST"])
 def api_playlist():
     data = request.get_json(force=True, silent=True)
@@ -262,7 +319,8 @@ def api_playlist():
     url = str(data.get("url") or "").strip()
     if not url:
         return jsonify({"error": "Paste a link first"}), 400
-    res = inspect_playlist(url)
+    browser = _resolve_desktop_browser(data.get("browser"))
+    res = inspect_playlist(url, cookies_from_browser=browser)
     return jsonify(res), (200 if res.get("success") else 400)
 
 
@@ -278,6 +336,7 @@ def api_download():
     mode = str(data.get("mode") or "video").strip().lower()
     quality = str(data.get("quality") or "192").strip()
     playlist_title = str(data.get("playlist_title") or "playlist").strip()
+    browser = _resolve_desktop_browser(data.get("browser"))
 
     is_batch = isinstance(items, list) and len(items) > 0
     if not is_batch and not url:
@@ -354,6 +413,7 @@ def api_download():
                     platform=platform,
                     mode=mode,
                     quality=quality,
+                    cookies_from_browser=browser,
                     progress_callback=progress_cb,
                     log_callback=log_cb,
                 )
@@ -365,6 +425,7 @@ def api_download():
                     quality=quality,
                     start=start,
                     end=end,
+                    cookies_from_browser=browser,
                     progress_callback=progress_cb,
                     log_callback=log_cb,
                     quiet=True,

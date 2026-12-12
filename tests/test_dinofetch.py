@@ -516,6 +516,7 @@ def test_inspect_playlist_and_batch_zip(tmp_path):
             platform="youtube",
             mode="video",
             output_base=str(tmp_path),
+            delay_range=(0.0, 0.0),
             progress_callback=progress_events.append,
             log_callback=logs.append,
         )
@@ -644,6 +645,8 @@ def test_gui_open_item_tracking(tmp_path):
             clear=True,
         ):
             app = gui.DinoFetchApp(root)
+            app.set_mode("audio")
+            app.set_mode("video")
             idx = next(i for i, (_p, n) in enumerate(app._lib_items) if n == "reel_test.mp4")
             app.library.selection_clear(0, "end")
             app.library.selection_set(idx)
@@ -652,3 +655,187 @@ def test_gui_open_item_tracking(tmp_path):
                 m_open.assert_called_once_with(str(ig_dir), select_file=str(clip))
     finally:
         root.destroy()
+
+
+def test_cookies_validation_storage_and_api(tmp_path):
+    cookie_path = tmp_path / "cookies.txt"
+    sample_netscape = (
+        "# Netscape HTTP Cookie File\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\ttest_sid_value\n"
+        ".instagram.com\tTRUE\t/\tTRUE\t2147483647\tsessionid\tig_val\n"
+    )
+    with mock.patch("media_downloader.cookies_file_path", return_value=str(cookie_path)):
+        assert media_downloader.get_cookies_status()["configured"] is False
+
+        with pytest.raises(ValueError):
+            media_downloader.save_cookies_text("not a cookie file at all")
+
+        saved = media_downloader.save_cookies_text(sample_netscape)
+        assert saved["ok"] is True
+        assert saved["cookie_count"] == 2
+        assert saved["youtube_cookies"] == 1
+
+        st = media_downloader.get_cookies_status()
+        assert st["configured"] is True
+        assert st["cookie_count"] == 2
+        assert "test_sid_value" not in json.dumps(st)
+
+        client = flask_module.app.test_client()
+        g = client.get("/api/cookies")
+        assert g.status_code == 200
+        assert g.get_json()["configured"] is True
+
+        p_bad = client.post("/api/cookies", json={"content": "garbage"})
+        assert p_bad.status_code == 400
+
+        p_file = client.post(
+            "/api/cookies",
+            data={"file": (io.BytesIO(sample_netscape.encode("utf-8")), "cookies.txt")},
+            content_type="multipart/form-data",
+        )
+        assert p_file.status_code == 200
+        assert p_file.get_json()["cookie_count"] == 2
+
+        d = client.delete("/api/cookies")
+        assert d.status_code == 200
+        assert not cookie_path.exists()
+
+        with mock.patch("app.is_android", return_value=True), \
+             mock.patch("android_storage.pick_cookies_file_via_picker", return_value={"picked": True, "content": sample_netscape}):
+            p_pick = client.post("/api/cookies/pick")
+            assert p_pick.status_code == 200
+            assert p_pick.get_json()["cookie_count"] == 2
+
+        media_downloader.clear_cookies()
+
+
+def test_batch_zip_polite_delay(tmp_path):
+    entries = [
+        {"index": 1, "title": "A", "url": "https://youtu.be/aaa"},
+        {"index": 2, "title": "B", "url": "https://youtu.be/bbb"},
+    ]
+
+    def fake_dl(url, output_base=None, **kwargs):
+        os.makedirs(os.path.join(output_base, "youtube"), exist_ok=True)
+        fn = os.path.join(output_base, "youtube", media_downloader.short_name(url) + ".mp4")
+        with open(fn, "wb") as fh:
+            fh.write(b"v")
+        return {"success": True, "files": [fn]}
+
+    logs = []
+    with mock.patch("media_downloader.download", side_effect=fake_dl), \
+         mock.patch("media_downloader.time.sleep") as m_sleep:
+        res = media_downloader.download_batch_zip(
+            entries,
+            playlist_title="Delay Test",
+            output_base=str(tmp_path),
+            delay_range=(5.0, 5.0),
+            log_callback=logs.append,
+        )
+    assert res["success"] is True
+    m_sleep.assert_called_once_with(5.0)
+    assert any("Waiting 5.0s" in l for l in logs)
+
+
+def test_playlist_cookies_only_used_for_skipped_at_end(tmp_path):
+    cookie_path = tmp_path / "cookies.txt"
+    cookie_path.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tx\n", encoding="utf-8")
+
+    entries = [
+        {"index": 1, "title": "Public A", "url": "https://youtu.be/pub1"},
+        {"index": 2, "title": "BotBlocked B", "url": "https://youtu.be/bot2"},
+        {"index": 3, "title": "Public C", "url": "https://youtu.be/pub3"},
+    ]
+    call_log = []
+
+    class FakeTwoPassYDL:
+        def __init__(self, opts):
+            self.opts = opts
+            self.params = dict(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            has_cookie = "cookiefile" in self.opts
+            call_log.append((url, has_cookie))
+            if "bot2" in url and not has_cookie:
+                self.opts["logger"].error("Sign in to confirm you're not a bot")
+                return None
+            return {"id": url.split("/")[-1], "title": url.split("/")[-1]}
+
+        def process_ie_result(self, info, download=True):
+            out = self.params["outtmpl"]["default"].replace("%(ext)s", "mp4").replace("%%", "%")
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with open(out, "wb") as fh:
+                fh.write(b"video")
+            for h in self.params["progress_hooks"]:
+                h({"status": "finished", "filename": out})
+
+    logs = []
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeTwoPassYDL), \
+         mock.patch("media_downloader.get_active_cookies_path", return_value=str(cookie_path)):
+        res = media_downloader.download_batch_zip(
+            entries,
+            playlist_title="Mixed PL",
+            output_base=str(tmp_path),
+            delay_range=(0.0, 0.0),
+            log_callback=logs.append,
+        )
+
+    assert res["success"] is True
+    assert res["downloaded_count"] == 3
+    assert res["cookie_recovered_count"] == 1
+    # Pass 1 tried all 3 without cookies; Pass 2 retried ONLY bot2 with cookies at the end
+    assert call_log == [
+        ("https://youtu.be/pub1", False),
+        ("https://youtu.be/bot2", False),
+        ("https://youtu.be/pub3", False),
+        ("https://youtu.be/bot2", True),
+    ]
+    import zipfile
+
+    with zipfile.ZipFile(res["zip_file"], "r") as zf:
+        assert [n[:3] for n in zf.namelist()] == ["001", "002", "003"]
+    assert any("Pass 2/2: Retrying 1 skipped video(s)" in l for l in logs)
+
+
+def test_single_video_cookieless_first_then_cookie_fallback(tmp_path):
+    cookie_path = tmp_path / "cookies.txt"
+    cookie_path.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tx\n", encoding="utf-8")
+    seen_cookie_flags = []
+
+    class FakeFallbackYDL:
+        def __init__(self, opts):
+            self.opts = opts
+            self.params = dict(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            has_cookie = "cookiefile" in self.opts
+            seen_cookie_flags.append(has_cookie)
+            if not has_cookie:
+                self.opts["logger"].error("Sign in to confirm you're not a bot")
+                return None
+            return {"id": "v1", "title": "Protected Video"}
+
+        def process_ie_result(self, info, download=True):
+            out = self.params["outtmpl"]["default"].replace("%(ext)s", "mp4")
+            with open(out, "wb") as fh:
+                fh.write(b"ok")
+
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeFallbackYDL), \
+         mock.patch("media_downloader.get_active_cookies_path", return_value=str(cookie_path)):
+        res = media_downloader.download("https://youtu.be/v1", mode="video", output_base=str(tmp_path), quiet=True)
+
+    assert res["success"] is True
+    assert res["used_cookies"] is True
+    assert seen_cookie_flags == [False, True]

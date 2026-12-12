@@ -13,10 +13,12 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from media_downloader import (BASE_DIR, FFMPEG_EXE, PLATFORM_FOLDERS,
-                              detect_platform, download, list_downloads)
+                              clear_cookies, detect_platform, download,
+                              get_cookies_status, list_downloads,
+                              save_cookies_text)
 
 APP_NAME = "DinoFetch"
 VERSION = "2.0"
@@ -70,6 +72,13 @@ QUALITIES = [
     ("256", "256 kbps"),
     ("320", "320 kbps  //  best"),
 ]
+BROWSERS = [
+    (None, "Saved cookies.txt / None"),
+    ("firefox", "Firefox (desktop cookies)"),
+    ("edge", "Edge (desktop cookies)"),
+    ("chrome", "Chrome (desktop cookies)"),
+    ("brave", "Brave (desktop cookies)"),
+]
 
 FONT = ("Consolas", 11)
 FONT_SM = ("Consolas", 10)
@@ -104,10 +113,11 @@ def open_folder(path: str, select_file: str | None = None) -> None:
 # ---------------------------------------------------------------- engine
 # No Tk here, so this is testable on its own and safe to call from a thread.
 
-def run_download(url, platform, mode, quality, emit):
+def run_download(url, platform, mode, quality, emit, cookies_from_browser=None):
     """Download in the calling thread, reporting through emit(dict)."""
     try:
         result = download(url, platform=platform, mode=mode, quality=quality,
+                          cookies_from_browser=cookies_from_browser,
                           progress_callback=lambda ev: emit(ev), quiet=True)
     except Exception as exc:  # never let a worker die silently
         result = {"success": False, "error": str(exc)}
@@ -278,6 +288,20 @@ class DinoFetchApp:
                                     state="readonly", font=FONT, height=8)
         self.quality.current(1)
         self.quality.pack(fill="x", padx=2, pady=(0, 2))
+
+        self.auth_lbl = self._label(body, "> auth / cookies", pady=(14, 6))
+        self.browser_box = ttk.Combobox(body, values=[label for _, label in BROWSERS],
+                                        state="readonly", font=FONT_SM, height=6)
+        self.browser_box.current(0)
+        self.browser_box.pack(fill="x", padx=2, pady=(0, 6))
+        ck_row = tk.Frame(body, bg=PANEL)
+        ck_row.pack(fill="x")
+        self._button(ck_row, "[ import cookies.txt ]", self.import_cookies,
+                     font=FONT_SM, pady=6).pack(side="left", fill="x", expand=True)
+        self._button(ck_row, "[ clear ]", self.clear_saved_cookies,
+                     font=FONT_SM, pady=6).pack(side="left", padx=(6, 0))
+        self.cookies_label = self._label(body, "", color=DIM, font=FONT_SM, pady=(4, 0))
+        self._refresh_cookies_label()
         self.set_mode("video")
 
         self.go_btn = tk.Button(body, text="$ execute --download", command=self.start,
@@ -393,8 +417,8 @@ class DinoFetchApp:
                           fg="#04120a" if on else DIM,
                           highlightbackground=GRN if on else LINE)
         if mode == "audio":
-            self.qlbl.pack(fill="x", pady=(16, 6), before=self.go_btn)
-            self.quality.pack(fill="x", padx=2, pady=(0, 2), before=self.go_btn)
+            self.qlbl.pack(fill="x", pady=(16, 6), before=self.auth_lbl)
+            self.quality.pack(fill="x", padx=2, pady=(0, 2), before=self.auth_lbl)
         else:
             self.qlbl.pack_forget()
             self.quality.pack_forget()
@@ -417,14 +441,44 @@ class DinoFetchApp:
         elif detected != "unknown" and detected != platform:
             self.write(f"> url looks like {detected}, using {platform}")
         quality = QUALITIES[self.quality.current()][0] if self.mode == "audio" else "192"
+        browser = BROWSERS[self.browser_box.current()][0]
 
         self.busy = True
         self.set_progress(0)
         self.go_btn.configure(state="disabled", bg=DIM, fg=PANEL, cursor="arrow")
         self.set_status(f"> fetching :: {url[:64]}", CYN)
         threading.Thread(target=run_download,
-                         args=(url, platform, self.mode, quality, self.events.put),
+                         args=(url, platform, self.mode, quality, self.events.put, browser),
                          daemon=True).start()
+
+    def _refresh_cookies_label(self):
+        st = get_cookies_status()
+        if st.get("configured"):
+            self.cookies_label.configure(
+                text=f"cookies.txt: {st.get('cookie_count', 0)} active", fg=GRN
+            )
+        else:
+            self.cookies_label.configure(text="cookies.txt: none", fg=DIM)
+
+    def import_cookies(self):
+        path = filedialog.askopenfilename(
+            title="Select cookies.txt",
+            filetypes=[("Cookies file", "*.txt"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                res = save_cookies_text(fh.read())
+            self._refresh_cookies_label()
+            self.write(f"+ imported cookies.txt ({res.get('cookie_count', 0)} cookies)")
+        except Exception as exc:
+            messagebox.showerror(APP_NAME, f"Invalid cookies file:\n{exc}")
+
+    def clear_saved_cookies(self):
+        clear_cookies()
+        self._refresh_cookies_label()
+        self.write("> cleared saved cookies.txt")
 
     def refresh_library(self):
         self.library.delete(0, "end")

@@ -1,5 +1,5 @@
 /* DinoFetch PWA service worker — network-first shell, never cache API/files */
-const CACHE = 'dinofetch-v3';
+const CACHE = 'dinofetch-v5';
 const SHELL = [
   '/',
   '/static/manifest.webmanifest',

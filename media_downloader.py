@@ -6,11 +6,15 @@ Core downloader for YouTube / Instagram / Facebook.
 - Playlist inspection + batch ZIP packaging
 - Used by the web app (app.py), desktop GUI (gui.py), CLI (download.py), and Android APK
 """
+import http.cookiejar
 import os
+import random
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import uuid
 import zipfile
 
@@ -255,6 +259,111 @@ PLATFORM_FOLDERS = {
 }
 
 
+# ---------- cookies management ----------
+
+def cookies_file_path() -> str:
+    """Persistent path for user-supplied Netscape cookies.txt."""
+    return os.path.join(os.path.dirname(BASE_DIR), "cookies.txt")
+
+
+def get_active_cookies_path() -> str | None:
+    path = cookies_file_path()
+    try:
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            return path
+    except OSError:
+        pass
+    return None
+
+
+def _normalize_cookies_text(raw_text: str) -> str:
+    text = (raw_text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise ValueError("Cookies text is empty")
+    first = text.splitlines()[0].strip()
+    if not (first.startswith("# Netscape HTTP Cookie File") or first.startswith("# HTTP Cookie File")):
+        text = "# Netscape HTTP Cookie File\n" + text
+    return text + "\n"
+
+
+def _load_cookie_jar_from_text(normalized_text: str) -> http.cookiejar.MozillaCookieJar:
+    for line in normalized_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "$")):
+            continue
+        if len(line.split("\t")) < 7:
+            raise ValueError(
+                "Invalid cookies.txt format (expected tab-separated Netscape columns). "
+                "Export using 'Get cookies.txt LOCALLY'."
+            )
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as tf:
+            tf.write(normalized_text)
+            tmp_path = tf.name
+        jar = http.cookiejar.MozillaCookieJar(tmp_path)
+        try:
+            jar.load(ignore_discard=True, ignore_expires=True)
+        except http.cookiejar.LoadError as exc:
+            raise ValueError(f"Invalid Netscape cookies.txt: {exc}") from exc
+        if len(jar) == 0:
+            raise ValueError("No valid Netscape cookies found. Export using 'Get cookies.txt LOCALLY'.")
+        return jar
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def _summarize_jar(jar: http.cookiejar.MozillaCookieJar) -> dict:
+    domains = sorted({c.domain.lstrip(".") for c in jar if getattr(c, "domain", None)})
+    yt_count = sum(
+        1 for c in jar
+        if any(k in (c.domain or "").lower() for k in ("youtube.com", "google.com"))
+    )
+    return {
+        "cookie_count": len(jar),
+        "youtube_cookies": yt_count,
+        "domains": domains[:8],
+    }
+
+
+def save_cookies_text(raw_text: str) -> dict:
+    """Validate Netscape cookies.txt text and store it privately for yt-dlp."""
+    normalized = _normalize_cookies_text(raw_text)
+    jar = _load_cookie_jar_from_text(normalized)
+    dest = cookies_file_path()
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp_dest = dest + ".tmp"
+    with open(tmp_dest, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(normalized)
+    os.replace(tmp_dest, dest)
+    summary = _summarize_jar(jar)
+    return {"ok": True, "path": dest, **summary}
+
+
+def get_cookies_status() -> dict:
+    """Return metadata about saved cookies.txt without exposing cookie values."""
+    path = get_active_cookies_path()
+    if not path:
+        return {"configured": False, "cookie_count": 0, "youtube_cookies": 0, "domains": []}
+    try:
+        jar = http.cookiejar.MozillaCookieJar(path)
+        jar.load(ignore_discard=True, ignore_expires=True)
+        return {"configured": True, **_summarize_jar(jar)}
+    except Exception as exc:
+        return {"configured": False, "cookie_count": 0, "youtube_cookies": 0, "domains": [], "error": str(exc)}
+
+
+def clear_cookies() -> dict:
+    path = cookies_file_path()
+    if os.path.exists(path):
+        os.remove(path)
+    return {"ok": True, "configured": False}
+
+
 # ---------- platform detection ----------
 
 def detect_platform(url: str) -> str:
@@ -439,24 +548,12 @@ def _resolve_entry_url(entry: dict, fallback_platform: str) -> str:
     return raw_url
 
 
-def inspect_playlist(url: str, cookies: str | None = None) -> dict:
-    """
-    Quickly list all videos and URLs inside a playlist using yt-dlp extract_flat.
-    Returns {success, is_playlist, title, platform, entries}.
-    """
-    url = (url or "").strip()
-    if not url:
-        return {"success": False, "error": "Empty URL"}
-
-    platform = detect_platform(url)
-    if platform == "unknown":
-        platform = "youtube"
-
-    if cookies is not None:
-        cookies = cookies.strip().strip("\"'")
-        if cookies and not os.path.exists(cookies):
-            return {"success": False, "error": f"Cookies file not found: {cookies}"}
-
+def _inspect_playlist_once(
+    url: str,
+    platform: str,
+    cookies: str | None = None,
+    cookies_from_browser: str | None = None,
+) -> dict:
     logger = _CaptureLogger(quiet=True)
     opts = {
         "extract_flat": "in_playlist",
@@ -469,6 +566,8 @@ def inspect_playlist(url: str, cookies: str | None = None) -> dict:
     }
     if cookies:
         opts["cookiefile"] = cookies
+    if cookies_from_browser:
+        opts["cookiesfrombrowser"] = (cookies_from_browser, None, None, None)
 
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -522,49 +621,56 @@ def inspect_playlist(url: str, cookies: str | None = None) -> dict:
         return {"success": False, "error": _clean_error(exc) or str(exc)}
 
 
-# ---------- main download ----------
-
-def download(url: str, platform: str | None = None, mode: str = "audio",
-             quality: str = "192", output_base: str | None = None,
-             start: int | None = None, end: int | None = None,
-             cookies: str | None = None, cookies_from_browser: str | None = None,
-             progress_callback=None, log_callback=None,
-             quiet: bool = False, export_android: bool = True,
-             log_prefix: str = "") -> dict:
+def inspect_playlist(
+    url: str,
+    cookies: str | None = None,
+    cookies_from_browser: str | None = None,
+) -> dict:
     """
-    Download url as audio(mp3/m4a) or video(mp4).
-    Returns dict: {success, platform, mode, folder, files, ...}
+    Quickly list all videos and URLs inside a playlist using yt-dlp extract_flat.
+    Tries without cookies first and falls back to cookies only if required.
     """
     url = (url or "").strip()
     if not url:
         return {"success": False, "error": "Empty URL"}
 
-    platform = (platform or "auto").lower()
-    if platform == "auto":
-        platform = detect_platform(url)
-        if platform == "unknown":
-            platform = "youtube"
-
-    mode = (mode or "audio").lower()
-    if mode not in ("audio", "video"):
-        mode = "audio"
-
-    folder = get_output_folder(platform, output_base)
+    platform = detect_platform(url)
+    if platform == "unknown":
+        platform = "youtube"
 
     if cookies is not None:
         cookies = cookies.strip().strip("\"'")
         if cookies and not os.path.exists(cookies):
-            return {
-                "success": False,
-                "error": f"Cookies file not found: {cookies}",
-                "platform": platform,
-                "mode": mode,
-                "folder": folder,
-            }
+            return {"success": False, "error": f"Cookies file not found: {cookies}"}
+    elif not cookies_from_browser:
+        cookies = get_active_cookies_path()
 
-    if str(quality).lower() == "best":
-        quality = "320"
+    res = _inspect_playlist_once(url, platform, cookies=None, cookies_from_browser=None)
+    if res.get("success"):
+        return res
+    if cookies or cookies_from_browser:
+        return _inspect_playlist_once(url, platform, cookies=cookies, cookies_from_browser=cookies_from_browser)
+    return res
 
+
+# ---------- main download ----------
+
+def _run_ytdlp_download(
+    url: str,
+    platform: str,
+    mode: str,
+    quality: str,
+    folder: str,
+    start: int | None,
+    end: int | None,
+    cookies: str | None,
+    cookies_from_browser: str | None,
+    progress_callback,
+    log_callback,
+    quiet: bool,
+    export_android: bool,
+    log_prefix: str,
+) -> dict:
     def log(msg: str) -> None:
         if log_callback:
             log_callback(f"{log_prefix}{msg}")
@@ -574,7 +680,8 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
     reported_files: set[str] = set()
     logger = _CaptureLogger(quiet=quiet, log_callback=log_callback)
 
-    log(f"Target={platform} | Mode={mode} | FFmpeg={'yes' if FFMPEG_EXE else 'no (fallback)'}")
+    auth_desc = f"browser:{cookies_from_browser}" if cookies_from_browser else ("cookies.txt" if cookies else "none")
+    log(f"Target={platform} | Mode={mode} | FFmpeg={'yes' if FFMPEG_EXE else 'no (fallback)'} | Auth={auth_desc}")
 
     if mode == "audio":
         outtmpl = os.path.join(folder, "%(playlist_index)03d - %(title)s.%(ext)s")
@@ -702,6 +809,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
             "folder": folder,
             "files": new_files,
             "title": title,
+            "used_cookies": bool(cookies or cookies_from_browser),
         }
 
         if export_android and is_android():
@@ -740,6 +848,74 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
                 "mode": mode, "folder": folder}
 
 
+def download(url: str, platform: str | None = None, mode: str = "audio",
+             quality: str = "192", output_base: str | None = None,
+             start: int | None = None, end: int | None = None,
+             cookies: str | None = None, cookies_from_browser: str | None = None,
+             progress_callback=None, log_callback=None,
+             quiet: bool = False, export_android: bool = True,
+             log_prefix: str = "", try_cookieless_first: bool = True) -> dict:
+    """
+    Download url as audio(mp3/m4a) or video(mp4).
+    By default tries without cookies first and only uses cookies as fallback on failure
+    to minimize account ban risk.
+    """
+    url = (url or "").strip()
+    if not url:
+        return {"success": False, "error": "Empty URL"}
+
+    platform = (platform or "auto").lower()
+    if platform == "auto":
+        platform = detect_platform(url)
+        if platform == "unknown":
+            platform = "youtube"
+
+    mode = (mode or "audio").lower()
+    if mode not in ("audio", "video"):
+        mode = "audio"
+
+    folder = get_output_folder(platform, output_base)
+
+    cookies_disabled = False
+    if cookies is not None:
+        cookies = cookies.strip().strip("\"'")
+        if cookies == "":
+            cookies_disabled = True
+            cookies = None
+        elif not os.path.exists(cookies):
+            return {
+                "success": False,
+                "error": f"Cookies file not found: {cookies}",
+                "platform": platform,
+                "mode": mode,
+                "folder": folder,
+            }
+
+    if str(quality).lower() == "best":
+        quality = "320"
+
+    fallback_cookie = None if cookies_disabled else (cookies or get_active_cookies_path())
+    fallback_browser = None if cookies_disabled else cookies_from_browser
+
+    if try_cookieless_first:
+        res = _run_ytdlp_download(
+            url, platform, mode, quality, folder, start, end,
+            None, None,
+            progress_callback, log_callback, quiet, export_android, log_prefix,
+        )
+        if res.get("success") or not (fallback_cookie or fallback_browser):
+            return res
+        if log_callback:
+            auth_kind = f"browser:{fallback_browser}" if fallback_browser else "cookies.txt"
+            log_callback(f"{log_prefix}[retry] Cookieless failed; retrying with {auth_kind}...")
+
+    return _run_ytdlp_download(
+        url, platform, mode, quality, folder, start, end,
+        fallback_cookie, fallback_browser,
+        progress_callback, log_callback, quiet, export_android, log_prefix,
+    )
+
+
 def download_batch_zip(
     items: list[dict],
     playlist_title: str = "playlist",
@@ -748,11 +924,15 @@ def download_batch_zip(
     quality: str = "192",
     output_base: str | None = None,
     cookies: str | None = None,
+    cookies_from_browser: str | None = None,
+    delay_range: tuple[float, float] = (5.0, 8.0),
     progress_callback=None,
     log_callback=None,
 ) -> dict:
     """
-    Download selected playlist items one by one and bundle them into a .zip file.
+    Two-pass playlist downloader -> ZIP:
+      Pass 1: Download all items WITHOUT cookies.
+      Pass 2: Only for items skipped/failed in Pass 1, retry at the end WITH cookies.
     """
     if not items:
         return {"success": False, "error": "No playlist videos selected"}
@@ -768,16 +948,40 @@ def download_batch_zip(
     batch_dir = os.path.join(folder, f".batch_{uuid.uuid4().hex[:8]}")
     os.makedirs(batch_dir, exist_ok=True)
 
+    cookies_disabled = False
+    if cookies is not None:
+        cookies = cookies.strip().strip("\"'")
+        if cookies == "":
+            cookies_disabled = True
+            cookies = None
+        elif not os.path.exists(cookies):
+            return {"success": False, "error": f"Cookies file not found: {cookies}",
+                    "platform": plat, "mode": mode, "folder": folder}
+
+    auth_cookie = None if cookies_disabled else (cookies or get_active_cookies_path())
+    auth_browser = None if cookies_disabled else cookies_from_browser
+
     def log(msg: str) -> None:
         if log_callback:
             log_callback(msg)
 
+    def _sleep_polite(prefix: str) -> None:
+        if delay_range and delay_range[1] > 0:
+            lo = max(0.0, float(delay_range[0]))
+            hi = max(lo, float(delay_range[1]))
+            wait_s = random.uniform(lo, hi)
+            if wait_s > 0:
+                log(f"{prefix}Waiting {wait_s:.1f}s before next video to avoid bot checks...")
+                time.sleep(wait_s)
+
     total = len(items)
-    collected_entries: list[tuple[str, str]] = []
+    collected_entries: list[tuple[int, str, str]] = []
+    skipped_items: list[tuple[int, str, str, str]] = []
     failed_items: list[str] = []
+    cookie_recovered = 0
 
     try:
-        log(f"Starting batch download of {total} item(s) -> ZIP")
+        log(f"Pass 1/2: Downloading {total} item(s) without cookies...")
         for idx, item in enumerate(items, 1):
             item_url = str(item.get("url") or "").strip()
             item_title = str(item.get("title") or item_url).strip()
@@ -785,6 +989,9 @@ def download_batch_zip(
                 continue
 
             prefix = f"[{idx}/{total}] "
+            if idx > 1:
+                _sleep_polite(prefix)
+
             log(f"{prefix}Preparing: {item_title}")
 
             def item_cb(ev, idx=idx, item_title=item_title):
@@ -807,26 +1014,85 @@ def download_batch_zip(
                 mode=mode,
                 quality=quality,
                 output_base=item_stage,
-                cookies=cookies,
+                cookies="",
+                cookies_from_browser=None,
                 progress_callback=item_cb,
                 log_callback=log_callback,
                 quiet=True,
                 export_android=False,
                 log_prefix=prefix,
+                try_cookieless_first=True,
             )
             if res.get("success") and res.get("files"):
                 for fp in res["files"]:
                     arc_name = f"{idx:03d} - {os.path.basename(fp)}"
-                    collected_entries.append((fp, arc_name))
+                    collected_entries.append((idx, fp, arc_name))
             else:
                 err = res.get("error") or "download failed"
-                failed_items.append(f"{item_title}: {err}")
-                log(f"{prefix}[skip] {err}")
+                skipped_items.append((idx, item_url, item_title, err))
+                log(f"{prefix}[skipped] {err}")
+
+        if skipped_items:
+            if auth_cookie or auth_browser:
+                retry_total = len(skipped_items)
+                auth_kind = f"browser:{auth_browser}" if auth_browser else "cookies.txt"
+                log(f"Pass 2/2: Retrying {retry_total} skipped video(s) using {auth_kind}...")
+                for r_idx, (orig_idx, item_url, item_title, _prev_err) in enumerate(skipped_items, 1):
+                    r_prefix = f"[retry {r_idx}/{retry_total} #{orig_idx}] "
+                    _sleep_polite(r_prefix)
+                    log(f"{r_prefix}Retrying with cookies: {item_title}")
+
+                    def retry_cb(ev, r_idx=r_idx, retry_total=retry_total, item_title=item_title):
+                        if not progress_callback:
+                            return
+                        sub_pct = ev.get("percent")
+                        if sub_pct is None:
+                            sub_pct = 100.0 if ev.get("status") == "processing" else 0.0
+                        overall = ((r_idx - 1) + max(0.0, min(100.0, float(sub_pct))) / 100.0) / retry_total * 100.0
+                        progress_callback({
+                            "status": ev.get("status", "downloading"),
+                            "percent": round(overall, 1),
+                            "filename": f"[cookie {r_idx}/{retry_total}] {ev.get('filename') or item_title}",
+                        })
+
+                    retry_stage = os.path.join(batch_dir, f"retry_{orig_idx:03d}")
+                    res = download(
+                        item_url,
+                        platform=plat,
+                        mode=mode,
+                        quality=quality,
+                        output_base=retry_stage,
+                        cookies=auth_cookie,
+                        cookies_from_browser=auth_browser,
+                        progress_callback=retry_cb,
+                        log_callback=log_callback,
+                        quiet=True,
+                        export_android=False,
+                        log_prefix=r_prefix,
+                        try_cookieless_first=False,
+                    )
+                    if res.get("success") and res.get("files"):
+                        cookie_recovered += 1
+                        for fp in res["files"]:
+                            arc_name = f"{orig_idx:03d} - {os.path.basename(fp)}"
+                            collected_entries.append((orig_idx, fp, arc_name))
+                    else:
+                        err = res.get("error") or "retry failed"
+                        failed_items.append(f"{item_title}: {err}")
+                        log(f"{r_prefix}[fail] {err}")
+            else:
+                for _orig_idx, _u, item_title, err in skipped_items:
+                    failed_items.append(f"{item_title}: {err}")
+                log(
+                    f"[warn] {len(skipped_items)} video(s) skipped — add cookies.txt in "
+                    "[1C] AUTH / COOKIES to retry skipped items at the end."
+                )
 
         if not collected_entries:
             err_msg = failed_items[0] if failed_items else "No playlist files could be downloaded."
             return {"success": False, "error": err_msg, "platform": plat, "mode": mode, "folder": folder}
 
+        collected_entries.sort(key=lambda row: row[0])
         zip_base = short_name(playlist_title, "playlist", max_len=50)
         zip_name = f"{zip_base}.zip"
         zip_path = os.path.join(folder, zip_name)
@@ -838,7 +1104,7 @@ def download_batch_zip(
             progress_callback({"status": "processing", "percent": 99, "filename": os.path.basename(zip_path)})
 
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
-            for src_fp, arc_name in collected_entries:
+            for _orig_idx, src_fp, arc_name in collected_entries:
                 zf.write(src_fp, arcname=arc_name)
 
         result = {
@@ -850,6 +1116,7 @@ def download_batch_zip(
             "zip_file": zip_path,
             "title": playlist_title,
             "downloaded_count": len(collected_entries),
+            "cookie_recovered_count": cookie_recovered,
             "failed_items": failed_items,
         }
 
@@ -869,7 +1136,7 @@ def download_batch_zip(
                 result["export_warning"] = str(exc)
                 log(f"[warn] ZIP export error: {exc}")
 
-        log(f"ZIP ready: {os.path.basename(zip_path)}")
+        log(f"ZIP ready: {os.path.basename(zip_path)} (cookie retries succeeded: {cookie_recovered})")
         return result
     finally:
         shutil.rmtree(batch_dir, ignore_errors=True)

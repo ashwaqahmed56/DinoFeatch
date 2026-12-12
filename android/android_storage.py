@@ -5,6 +5,11 @@ Safe to import on desktop/tests: pyjnius is imported lazily inside Android check
 """
 import os
 import shutil
+import threading
+
+_PICK_REQUEST_CODE = 42091
+_MAX_COOKIE_BYTES = 2 * 1024 * 1024
+_PICK_LOCK = threading.Lock()
 
 _MIME_TYPES = {
     ".mp4": "video/mp4",
@@ -193,3 +198,91 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube") -> d
         }
     except Exception as exc:
         return {"exported": False, "error": str(exc)}
+
+
+def pick_cookies_file_via_picker(timeout: float = 120.0) -> dict:
+    """
+    Launch Android's native ACTION_OPEN_DOCUMENT picker via PythonActivity and
+    read the chosen cookies.txt file via ContentResolver.
+    """
+    if not is_android():
+        return {"picked": False, "error": "Not running on Android"}
+
+    if not _PICK_LOCK.acquire(blocking=False):
+        return {"picked": False, "error": "File picker is already open"}
+
+    try:
+        from jnius import PythonJavaClass, autoclass, cast, java_method
+
+        activity = _get_activity()
+        if activity is None:
+            return {"picked": False, "error": "Android activity not ready"}
+
+        Activity = autoclass("android.app.Activity")
+        Intent = autoclass("android.content.Intent")
+
+        done_ev = threading.Event()
+        outcome = {"result_code": None, "intent": None}
+
+        class _ResultListener(PythonJavaClass):
+            __javainterfaces__ = ["org/kivy/android/PythonActivity$ActivityResultListener"]
+            __javacontext__ = "app"
+
+            @java_method("(IILandroid/content/Intent;)V")
+            def onActivityResult(self, request_code, result_code, data):
+                if request_code == _PICK_REQUEST_CODE:
+                    outcome["result_code"] = result_code
+                    outcome["intent"] = data
+                    done_ev.set()
+
+        listener = _ResultListener()
+        activity.registerActivityResultListener(listener)
+        try:
+            intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            intent.setType("*/*")
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, ["text/plain", "text/*"])
+            activity.startActivityForResult(intent, _PICK_REQUEST_CODE)
+
+            if not done_ev.wait(timeout=timeout):
+                return {"picked": False, "error": "File picker timed out"}
+
+            if outcome["result_code"] != Activity.RESULT_OK or outcome["intent"] is None:
+                return {"picked": False, "cancelled": True, "error": "Cancelled"}
+
+            uri = outcome["intent"].getData()
+            if uri is None:
+                return {"picked": False, "error": "No file selected"}
+
+            context = cast("android.content.Context", activity.getApplicationContext())
+            resolver = context.getContentResolver()
+            in_stream = resolver.openInputStream(uri)
+            if in_stream is None:
+                return {"picked": False, "error": "Could not open selected file"}
+
+            chunks = []
+            total = 0
+            try:
+                buf = bytearray(8192)
+                while True:
+                    n = in_stream.read(buf)
+                    if n is None or n <= 0:
+                        break
+                    total += n
+                    if total > _MAX_COOKIE_BYTES:
+                        return {"picked": False, "error": "Selected file is too large (max 2 MB)"}
+                    chunks.append(bytes(buf[:n]))
+            finally:
+                in_stream.close()
+
+            text = b"".join(chunks).decode("utf-8", errors="replace")
+            return {"picked": True, "content": text}
+        finally:
+            try:
+                activity.unregisterActivityResultListener(listener)
+            except Exception:
+                pass
+    except Exception as exc:
+        return {"picked": False, "error": str(exc)}
+    finally:
+        _PICK_LOCK.release()
