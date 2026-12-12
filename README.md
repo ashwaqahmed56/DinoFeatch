@@ -28,9 +28,11 @@ Buildozer requires Linux (not native Windows). Inside **WSL2 (Ubuntu)**:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y \
-  git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool \
-  pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev gettext lld patch
-python3 -m pip install --user --upgrade buildozer cython packaging
+  ant autoconf automake autopoint build-essential ccache cmake git lbzip2 \
+  libffi-dev libltdl-dev libncurses-dev libssl-dev libtool lld openjdk-17-jdk \
+  patch patchelf pkg-config python3-pip python3-venv unzip zip zlib1g-dev gettext
+python3 -m venv ~/.buildozer-venv && source ~/.buildozer-venv/bin/activate
+pip install --upgrade pip buildozer "cython<3.2" packaging
 bash android/build_apk.sh
 ```
 

@@ -13,9 +13,9 @@ python3 "$ROOT_DIR/android/prepare_android.py" --out "$STAGE_DIR"
 echo "[2/3] Checking & patching Buildozer..."
 if ! command -v buildozer >/dev/null 2>&1; then
   echo "buildozer not found. Install dependencies inside Ubuntu first:"
-  echo "  sudo apt-get update && sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip python3-venv autoconf automake libtool pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev gettext lld patch patchelf"
+  echo "  sudo apt-get update && sudo apt-get install -y ant autoconf automake autopoint build-essential ccache cmake git lbzip2 libffi-dev libltdl-dev libncurses-dev libssl-dev libtool lld openjdk-17-jdk patch patchelf pkg-config python3-pip python3-venv unzip zip zlib1g-dev gettext"
   echo "  python3 -m venv ~/.buildozer-venv && source ~/.buildozer-venv/bin/activate"
-  echo "  pip install --upgrade pip buildozer cython packaging"
+  echo "  pip install --upgrade pip buildozer 'cython<3.2' packaging"
   exit 1
 fi
 python3 "$ROOT_DIR/android/patch_buildozer.py"
