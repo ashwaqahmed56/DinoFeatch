@@ -578,6 +578,31 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     dist_dir = tmp_path / "dist"
     (dist_dir / "webview_includes").mkdir(parents=True)
     (dist_dir / "src" / "main" / "assets").mkdir(parents=True)
+    java_dir = dist_dir / "src" / "main" / "java" / "org" / "kivy" / "android"
+    java_dir.mkdir(parents=True)
+    java_file = java_dir / "PythonActivity.java"
+    java_file.write_text(
+        "class PythonActivity {\n"
+        "    void onCreate() {\n"
+        "        this.showLoadingScreen();\n"
+        "    }\n"
+        "    void post() {\n"
+        "            mWebView = new WebView(PythonActivity.mActivity);\n"
+        "            mWebView.setWebViewClient(\n"
+        "                    new WebViewClient() {\n"
+        "                        @Override\n"
+        "                        public void onPageFinished(WebView view, String url) {\n"
+        "                            CookieManager.getInstance().flush();\n"
+        "                        }\n"
+        "                    });\n"
+        "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
+        "            mLayout.addView(mWebView);\n"
+        "\n"
+        "            setContentView(mLayout);\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
     priv = tmp_path / "private"
     (priv / "static" / "icons").mkdir(parents=True)
     (priv / "static" / "icons" / "icon-512.png").write_bytes(b"png")
@@ -587,16 +612,21 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     try:
         os.chdir(dist_dir)
         p4a_hook.before_apk_build(fake_tc)
+        p4a_hook.before_apk_build(fake_tc)
         p4a_hook.after_apk_build(fake_tc)
     finally:
         os.chdir(old_cwd)
 
     html = (dist_dir / "webview_includes" / "_load.html").read_text(encoding="utf-8")
     css = (dist_dir / "src" / "main" / "assets" / "_loading_style.css").read_text(encoding="utf-8")
+    patched_java = java_file.read_text(encoding="utf-8")
     assert "root@dinofetch:~$" in html
-    assert "#0D0D0D" in css
-    assert "#891C1C" in css
-    assert "#F9C80E" in css
+    assert "#161618" in css
+    assert "#F59E0B" in css
+    assert "#FFF3E6" in css
+    assert patched_java.count("DINOFETCH_NO_WHITE_FLASH") == 1
+    assert "mWebView.setBackgroundColor(0xFF161618)" in patched_java
+    assert "removeLoadingScreen()" in patched_java
     assert (dist_dir / "webview_includes" / "dinofetch-logo.png").is_file()
 
 
@@ -1012,9 +1042,9 @@ def test_ui_footer_and_no_clutter():
     html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
     assert "Developed by Ashwaq Ahmed" in html
     assert "[2] DOWNLOADS" in html
-    assert "#891C1C" in html
-    assert "#0D0D0D" in html
-    assert "#F9C80E" in html
+    assert "#161618" in html
+    assert "#F59E0B" in html
+    assert "#FFF3E6" in html
     assert "build #" not in html
     assert "notebox" not in html
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.svg"))
