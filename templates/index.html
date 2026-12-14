@@ -26,18 +26,17 @@ html{background:var(--bg);scroll-behavior:smooth}
 body{
   background:var(--bg);color:var(--txt);
   font-family:Consolas,'Cascadia Code','JetBrains Mono',Menlo,monospace;
-  min-height:100vh;font-size:14px;overflow-x:clip;
+  min-height:100vh;font-size:14px;
   background-image:linear-gradient(rgba(245,158,11,.055) 1px,transparent 1px),
     linear-gradient(90deg,rgba(245,158,11,.055) 1px,transparent 1px);
   background-size:28px 28px;
   padding-bottom:36px;
 }
-.wrap{max-width:640px;margin:0 auto;padding:12px 14px 0}
+.wrap{max-width:640px;margin:0 auto;padding:12px 14px 0;overflow-x:hidden}
 /* fixed sticky top navbar banner */
 .topbar{
   position:sticky;top:0;z-index:50;
-  background:rgba(22,22,24,.94);
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  background:rgba(22,22,24,.98);
   border-bottom:1px solid rgba(245,158,11,.35);
   box-shadow:0 6px 20px rgba(0,0,0,.45);
   padding:10px 14px;

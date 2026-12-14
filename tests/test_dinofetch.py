@@ -581,7 +581,7 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     values_dir = dist_dir / "src" / "main" / "res" / "values"
     values_dir.mkdir(parents=True)
     strings_file = values_dir / "strings.xml"
-    strings_file.write_text(
+    raw_strings = (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<resources>\n'
         '    <style name="KivySupportCutout" parent="@android:style/Theme">\n'
@@ -589,9 +589,9 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
         '        <item name="android:windowTranslucentNavigation">true</item>\n'
         '        <item name="android:windowFullscreen">true</item>\n'
         '    </style>\n'
-        '</resources>\n',
-        encoding="utf-8",
+        '</resources>\n'
     )
+    strings_file.write_text(raw_strings, encoding="utf-8")
     java_dir = dist_dir / "src" / "main" / "java" / "org" / "kivy" / "android"
     java_dir.mkdir(parents=True)
     java_file = java_dir / "PythonActivity.java"
@@ -626,6 +626,9 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     try:
         os.chdir(dist_dir)
         p4a_hook.before_apk_build(fake_tc)
+        # Simulate p4a's build.py re-rendering strings.xml between before_apk_build and after_apk_build
+        strings_file.write_text(raw_strings, encoding="utf-8")
+        p4a_hook.after_apk_build(fake_tc)
         p4a_hook.before_apk_build(fake_tc)
         p4a_hook.after_apk_build(fake_tc)
     finally:
@@ -644,7 +647,11 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     assert 'windowTranslucentNavigation">false<' in patched_strings
     assert 'windowTranslucentStatus">false<' in patched_strings
     assert 'windowFullscreen">false<' in patched_strings
-    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V2") == 1
+    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V3") == 1
+    # Must call showLoadingScreen() (which sets content view) BEFORE touching getInsetsController()
+    assert patched_java.index("this.showLoadingScreen();") < patched_java.index("getInsetsController()")
+    assert "setFitsSystemWindows(true)" not in patched_java
+    assert "WindowInsets.CONSUMED" in patched_java
     assert "android.widget.FrameLayout(PythonActivity.mActivity)" in patched_java
     assert "setNavigationBarColor(0xFF161618)" in patched_java
     assert "setNavigationBarContrastEnforced(false)" in patched_java
@@ -673,12 +680,34 @@ def test_p4a_hook_upgrades_cached_no_white_flash(tmp_path):
     java_file.write_text(
         "class PythonActivity {\n"
         "    void onCreate() {\n"
-        "        // DINOFETCH_NO_WHITE_FLASH\n"
-        "        getWindow().getDecorView().setBackgroundColor(0xFF161618);\n"
+        "        /* DINOFETCH_NO_WHITE_FLASH DINOFETCH_SYSTEM_BARS_V2 */\n"
+        "        android.view.Window dfWin = getWindow();\n"
+        "        dfWin.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
+        "        dfWin.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);\n"
+        "        dfWin.clearFlags(\n"
+        "            android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS\n"
+        "            | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION\n"
+        "            | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN\n"
+        "        );\n"
+        "        dfWin.setStatusBarColor(0xFF161618);\n"
+        "        dfWin.setNavigationBarColor(0xFF161618);\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 29) {\n"
+        "            dfWin.setNavigationBarContrastEnforced(false);\n"
+        "        }\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "            dfWin.setDecorFitsSystemWindows(true);\n"
+        "            android.view.WindowInsetsController dfWc = dfWin.getInsetsController();\n"
+        "            if (dfWc != null) {\n"
+        "                dfWc.setSystemBarsAppearance(0,\n"
+        "                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS\n"
+        "                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);\n"
+        "            }\n"
+        "        } else {\n"
+        "            dfWin.getDecorView().setSystemUiVisibility(0);\n"
+        "        }\n"
         "        this.showLoadingScreen();\n"
         "    }\n"
         "    void post() {\n"
-        "            // DINOFETCH_NO_WHITE_FLASH\n"
         "            mWebView = new WebView(PythonActivity.mActivity);\n"
         "            mWebView.setBackgroundColor(0xFF161618);\n"
         "            mWebView.setWebViewClient(\n"
@@ -686,13 +715,49 @@ def test_p4a_hook_upgrades_cached_no_white_flash(tmp_path):
         "                        @Override\n"
         "                        public void onPageFinished(WebView view, String url) {\n"
         "                            CookieManager.getInstance().flush();\n"
-        "                            removeLoadingScreen();\n"
+        "                            view.setBackgroundColor(0xFF161618);\n"
+        "                            if (url != null && (url.contains(\"_load.html\") || url.startsWith(\"http://127.0.0.1\"))) {\n"
+        "                                view.postDelayed(new Runnable() {\n"
+        "                                    @Override\n"
+        "                                    public void run() {\n"
+        "                                        PythonActivity.mActivity.removeLoadingScreen();\n"
+        "                                    }\n"
+        "                                }, 140);\n"
+        "                            }\n"
         "                        }\n"
         "                    });\n"
-        "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
+        "            mLayout = new android.widget.FrameLayout(PythonActivity.mActivity);\n"
+        "            mLayout.setBackgroundColor(0xFF161618);\n"
+        "            mLayout.setFitsSystemWindows(true);\n"
+        "            mLayout.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {\n"
+        "                @Override\n"
+        "                public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets insets) {\n"
+        "                    if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "                        android.graphics.Insets sys = insets.getInsets(\n"
+        "                            android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime()\n"
+        "                        );\n"
+        "                        v.setPadding(sys.left, sys.top, sys.right, sys.bottom);\n"
+        "                    } else {\n"
+        "                        v.setPadding(\n"
+        "                            insets.getSystemWindowInsetLeft(),\n"
+        "                            insets.getSystemWindowInsetTop(),\n"
+        "                            insets.getSystemWindowInsetRight(),\n"
+        "                            insets.getSystemWindowInsetBottom()\n"
+        "                        );\n"
+        "                    }\n"
+        "                    return insets;\n"
+        "                }\n"
+        "            });\n"
         "            mLayout.addView(mWebView);\n"
         "\n"
         "            setContentView(mLayout);\n"
+        "            mLayout.requestApplyInsets();\n"
+        "            if (PythonActivity.mImageView != null) {\n"
+        "                if (PythonActivity.mImageView.getParent() != null) {\n"
+        "                    ((ViewGroup) PythonActivity.mImageView.getParent()).removeView(PythonActivity.mImageView);\n"
+        "                }\n"
+        "                mLayout.addView(PythonActivity.mImageView);\n"
+        "            }\n"
         "    }\n"
         "}\n",
         encoding="utf-8",
@@ -711,7 +776,11 @@ def test_p4a_hook_upgrades_cached_no_white_flash(tmp_path):
         os.chdir(old_cwd)
 
     patched_java = java_file.read_text(encoding="utf-8")
-    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V2") == 1
+    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V3") == 1
+    assert "DINOFETCH_SYSTEM_BARS_V2" not in patched_java
+    assert patched_java.index("this.showLoadingScreen();") < patched_java.index("getInsetsController()")
+    assert "setFitsSystemWindows(true)" not in patched_java
+    assert "WindowInsets.CONSUMED" in patched_java
     assert "android.widget.FrameLayout(PythonActivity.mActivity)" in patched_java
     assert "setNavigationBarColor(0xFF161618)" in patched_java
     assert "setNavigationBarContrastEnforced(false)" in patched_java

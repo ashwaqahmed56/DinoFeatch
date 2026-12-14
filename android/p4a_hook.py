@@ -117,17 +117,73 @@ def _patch_styles_xml(dist_dir: str) -> None:
 
 
 def _patch_python_activity(dist_dir: str) -> None:
-    """Eliminate Android white bars/flash and pad WebView cleanly inside system insets."""
+    """Eliminate Android white bars/flash safely after setContentView and avoid inset loops."""
     java_path = os.path.join(
         dist_dir, "src", "main", "java", "org", "kivy", "android", "PythonActivity.java"
     )
     if not os.path.isfile(java_path):
         return
     src = open(java_path, encoding="utf-8").read()
-    if "DINOFETCH_SYSTEM_BARS_V2" in src:
+    if "DINOFETCH_SYSTEM_BARS_V3" in src:
         return
 
+    # Window dark background before showLoadingScreen(), and system bar setup ONLY AFTER
+    # showLoadingScreen() (which calls setContentView) so getInsetsController() never NPEs.
     window_setup = (
+        "        /* DINOFETCH_NO_WHITE_FLASH DINOFETCH_SYSTEM_BARS_V3 */\n"
+        "        try {\n"
+        "            final android.view.Window dfPreWin = getWindow();\n"
+        "            if (dfPreWin != null) {\n"
+        "                dfPreWin.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
+        "            }\n"
+        "        } catch (Throwable ignored) {}\n"
+        "        this.showLoadingScreen();\n"
+        "        try {\n"
+        "            final android.view.Window dfWin = getWindow();\n"
+        "            if (dfWin != null) {\n"
+        "                dfWin.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);\n"
+        "                dfWin.clearFlags(\n"
+        "                    android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS\n"
+        "                    | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION\n"
+        "                    | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN\n"
+        "                );\n"
+        "                dfWin.setStatusBarColor(0xFF161618);\n"
+        "                dfWin.setNavigationBarColor(0xFF161618);\n"
+        "                if (android.os.Build.VERSION.SDK_INT >= 29) {\n"
+        "                    dfWin.setNavigationBarContrastEnforced(false);\n"
+        "                }\n"
+        "                if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "                    dfWin.setDecorFitsSystemWindows(true);\n"
+        "                    final android.view.View dfDecor = dfWin.getDecorView();\n"
+        "                    if (dfDecor != null) {\n"
+        "                        dfDecor.post(new Runnable() {\n"
+        "                            @Override\n"
+        "                            public void run() {\n"
+        "                                try {\n"
+        "                                    if (isFinishing() || isDestroyed()) return;\n"
+        "                                    android.view.WindowInsetsController dfWc = dfWin.getInsetsController();\n"
+        "                                    if (dfWc != null) {\n"
+        "                                        dfWc.setSystemBarsAppearance(0,\n"
+        "                                            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS\n"
+        "                                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);\n"
+        "                                    }\n"
+        "                                } catch (Throwable ignored) {}\n"
+        "                            }\n"
+        "                        });\n"
+        "                    }\n"
+        "                } else {\n"
+        "                    final android.view.View dfDecor = dfWin.getDecorView();\n"
+        "                    if (dfDecor != null) {\n"
+        "                        dfDecor.setSystemUiVisibility(0);\n"
+        "                    }\n"
+        "                }\n"
+        "            }\n"
+        "        } catch (Throwable dfErr) {\n"
+        "            android.util.Log.w(TAG, \"System bars setup skipped\", dfErr);\n"
+        "        }\n"
+    )
+
+    v2_oncreate = (
         "        /* DINOFETCH_NO_WHITE_FLASH DINOFETCH_SYSTEM_BARS_V2 */\n"
         "        android.view.Window dfWin = getWindow();\n"
         "        dfWin.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
@@ -155,14 +211,23 @@ def _patch_python_activity(dist_dir: str) -> None:
         "        }\n"
         "        this.showLoadingScreen();\n"
     )
-
-    prev_oncreate = (
+    v1_oncreate = (
         "        /* DINOFETCH_NO_WHITE_FLASH */\n"
         "        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
         "        this.showLoadingScreen();\n"
     )
-    if prev_oncreate in src:
-        src = src.replace(prev_oncreate, window_setup, 1)
+    if v2_oncreate in src:
+        src = src.replace(v2_oncreate, window_setup, 1)
+    elif v1_oncreate in src:
+        src = src.replace(v1_oncreate, window_setup, 1)
+    elif "DINOFETCH_NO_WHITE_FLASH" in src:
+        src = re.sub(
+            r"[ \t]*/\* DINOFETCH_.*?\*/.*?this\.showLoadingScreen\(\);\n",
+            window_setup,
+            src,
+            count=1,
+            flags=re.S,
+        )
     else:
         src = src.replace("        this.showLoadingScreen();\n", window_setup, 1)
 
@@ -191,7 +256,9 @@ def _patch_python_activity(dist_dir: str) -> None:
             "                                view.postDelayed(new Runnable() {\n"
             "                                    @Override\n"
             "                                    public void run() {\n"
-            "                                        PythonActivity.mActivity.removeLoadingScreen();\n"
+            "                                        if (PythonActivity.mActivity != null) {\n"
+            "                                            PythonActivity.mActivity.removeLoadingScreen();\n"
+            "                                        }\n"
             "                                    }\n"
             "                                }, 140);\n"
             "                            }\n"
@@ -200,6 +267,49 @@ def _patch_python_activity(dist_dir: str) -> None:
         )
 
     new_layout_block = (
+        "            mLayout = new android.widget.FrameLayout(PythonActivity.mActivity);\n"
+        "            mLayout.setBackgroundColor(0xFF161618);\n"
+        "            mLayout.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {\n"
+        "                @Override\n"
+        "                public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets insets) {\n"
+        "                    try {\n"
+        "                        int l = 0, t = 0, r = 0, b = 0;\n"
+        "                        if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "                            android.graphics.Insets sys = insets.getInsets(\n"
+        "                                android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime()\n"
+        "                            );\n"
+        "                            l = sys.left; t = sys.top; r = sys.right; b = sys.bottom;\n"
+        "                        } else {\n"
+        "                            l = insets.getSystemWindowInsetLeft();\n"
+        "                            t = insets.getSystemWindowInsetTop();\n"
+        "                            r = insets.getSystemWindowInsetRight();\n"
+        "                            b = insets.getSystemWindowInsetBottom();\n"
+        "                        }\n"
+        "                        if (v.getPaddingLeft() != l || v.getPaddingTop() != t || v.getPaddingRight() != r || v.getPaddingBottom() != b) {\n"
+        "                            v.setPadding(l, t, r, b);\n"
+        "                        }\n"
+        "                        if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "                            return android.view.WindowInsets.CONSUMED;\n"
+        "                        }\n"
+        "                        return insets.consumeSystemWindowInsets();\n"
+        "                    } catch (Throwable ignored) {\n"
+        "                        return insets;\n"
+        "                    }\n"
+        "                }\n"
+        "            });\n"
+        "            mLayout.addView(mWebView);\n"
+        "\n"
+        "            setContentView(mLayout);\n"
+        "            mLayout.requestApplyInsets();\n"
+        "            if (PythonActivity.mImageView != null) {\n"
+        "                if (PythonActivity.mImageView.getParent() != null) {\n"
+        "                    ((ViewGroup) PythonActivity.mImageView.getParent()).removeView(PythonActivity.mImageView);\n"
+        "                }\n"
+        "                mLayout.addView(PythonActivity.mImageView);\n"
+        "            }"
+    )
+
+    v2_layout = (
         "            mLayout = new android.widget.FrameLayout(PythonActivity.mActivity);\n"
         "            mLayout.setBackgroundColor(0xFF161618);\n"
         "            mLayout.setFitsSystemWindows(true);\n"
@@ -233,7 +343,6 @@ def _patch_python_activity(dist_dir: str) -> None:
         "                mLayout.addView(PythonActivity.mImageView);\n"
         "            }"
     )
-
     prev_layout = (
         "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
         "            mLayout.setBackgroundColor(0xFF161618);\n"
@@ -253,7 +362,9 @@ def _patch_python_activity(dist_dir: str) -> None:
         "\n"
         "            setContentView(mLayout);"
     )
-    if prev_layout in src:
+    if v2_layout in src:
+        src = src.replace(v2_layout, new_layout_block, 1)
+    elif prev_layout in src:
         src = src.replace(prev_layout, new_layout_block, 1)
     elif raw_layout in src:
         src = src.replace(raw_layout, new_layout_block, 1)
@@ -286,6 +397,9 @@ def before_apk_build(toolchain) -> None:
 
 
 def after_apk_build(toolchain) -> None:
+    # build.py renders strings.tmpl.xml -> strings.xml between before_apk_build and
+    # after_apk_build, so re-apply _patch_styles_xml here before Gradle compiles resources.
     private_dir = getattr(getattr(toolchain, "args", None), "private", None)
     dist_dir = os.getcwd()
+    _patch_styles_xml(dist_dir)
     _apply_custom_loader(os.path.join(dist_dir, "src", "main", "assets"), private_dir)
