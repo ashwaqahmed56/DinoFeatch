@@ -6,9 +6,12 @@ Run from source : python app.py
 import json
 import os
 import socket
+import ssl
 import sys
+import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
@@ -24,10 +27,13 @@ from media_downloader import (
     detect_platform,
     download,
     download_batch_zip,
+    export_and_record_android_file,
+    find_history_entry,
     get_cookies_status,
     inspect_playlist,
     is_android,
     list_downloads,
+    remove_download_item,
     save_cookies_text,
 )
 
@@ -37,6 +43,9 @@ PREFERRED_PORT = 5000
 MAX_FINISHED_JOBS = 100
 MAX_JOB_LOGS = 300
 ALLOWED_DESKTOP_BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "vivaldi")
+GITHUB_RELEASE_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/tag/v2.0"
+GITHUB_VERSION_JSON_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/apk-version.json"
+GITHUB_APK_FALLBACK_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/DinoFetch-Android-arm64.apk"
 GITHUB_RELEASE_API = "https://api.github.com/repos/ashwaqahmed56/DinoFeatch/releases/tags/v2.0"
 
 
@@ -218,13 +227,87 @@ def api_health():
     return jsonify({"ok": True, "version": VERSION})
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """Build an SSL context backed by certifi so HTTPS succeeds on Android."""
+    try:
+        import certifi
+
+        cafile = certifi.where()
+        if cafile and os.path.isfile(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    except Exception:
+        pass
+    return ssl.create_default_context()
+
+
+def _parse_int(val, default: int = 0) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _is_trusted_github_url(url: str) -> bool:
+    try:
+        parsed = urllib.parse.urlsplit(str(url or "").strip())
+    except Exception:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (
+        host == "github.com" or host.endswith(".github.com") or host.endswith(".githubusercontent.com")
+    )
+
+
+def _fetch_remote_release_info() -> dict:
+    ctx = _ssl_context()
+    headers = {"Accept": "application/json", "User-Agent": "DinoFetch/2.0"}
+    try:
+        req = urllib.request.Request(GITHUB_VERSION_JSON_URL, headers=headers)
+        with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
+            meta = json.loads(resp.read().decode("utf-8"))
+        size_bytes = _parse_int(meta.get("size"), 0)
+        return {
+            "tag": f"v{meta.get('version') or VERSION}",
+            "version": str(meta.get("version") or VERSION),
+            "remote_code": _parse_int(meta.get("version_code"), 0),
+            "name": meta.get("apk_name") or "DinoFetch-Android-arm64.apk",
+            "size_mb": round(size_bytes / 1024 / 1024, 2) if size_bytes else 0.0,
+            "updated_at": meta.get("updated_at") or "",
+            "sha": meta.get("sha") or "",
+            "download_url": meta.get("download_url") or GITHUB_APK_FALLBACK_URL,
+            "release_url": GITHUB_RELEASE_URL,
+        }
+    except Exception:
+        pass
+
+    api_headers = {"Accept": "application/vnd.github+json", "User-Agent": "DinoFetch/2.0"}
+    req = urllib.request.Request(GITHUB_RELEASE_API, headers=api_headers)
+    with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    assets = data.get("assets") or []
+    apk_asset = next((a for a in assets if str(a.get("name", "")).endswith(".apk")), None)
+    if not apk_asset:
+        raise RuntimeError("No APK asset found in latest release")
+    return {
+        "tag": data.get("tag_name", "v2.0"),
+        "version": str(data.get("tag_name", "v2.0")).lstrip("v") or VERSION,
+        "remote_code": 0,
+        "name": apk_asset.get("name"),
+        "size_mb": round((apk_asset.get("size") or 0) / 1024 / 1024, 2),
+        "updated_at": apk_asset.get("updated_at") or "",
+        "sha": "",
+        "download_url": apk_asset.get("browser_download_url"),
+        "release_url": data.get("html_url") or GITHUB_RELEASE_URL,
+    }
+
+
 @app.route("/api/info")
 def api_info():
     android = is_android()
     return jsonify({
         "app": APP_NAME,
         "version": VERSION,
-        "version_code": BUILD_INFO.get("version_code", 0),
+        "version_code": _parse_int(BUILD_INFO.get("version_code"), 0),
         "android": android,
         "ffmpeg": bool(FFMPEG_EXE),
         "save_location": "Download/DinoFetch" if android else BASE_DIR,
@@ -235,27 +318,147 @@ def api_info():
 @app.route("/api/check-update")
 def api_check_update():
     try:
-        req = urllib.request.Request(
-            GITHUB_RELEASE_API,
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "DinoFetch/2.0"},
-        )
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        assets = data.get("assets") or []
-        apk_asset = next((a for a in assets if str(a.get("name", "")).endswith(".apk")), None)
-        if not apk_asset:
-            return jsonify({"ok": False, "error": "No APK asset found in latest release"}), 404
+        info = _fetch_remote_release_info()
+        local_code = _parse_int(BUILD_INFO.get("version_code"), 0)
+        remote_code = _parse_int(info.get("remote_code"), 0)
+        update_available = (remote_code > local_code) if remote_code > 0 else True
         return jsonify({
             "ok": True,
-            "tag": data.get("tag_name", "v2.0"),
-            "name": apk_asset.get("name"),
-            "size_mb": round((apk_asset.get("size") or 0) / 1024 / 1024, 2),
-            "updated_at": apk_asset.get("updated_at"),
-            "download_url": apk_asset.get("browser_download_url"),
-            "release_url": data.get("html_url"),
+            **info,
+            "local_version": BUILD_INFO.get("version") or VERSION,
+            "local_code": local_code,
+            "update_available": update_available,
         })
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 502
+
+
+@app.route("/api/update/download", methods=["POST"])
+def api_update_download():
+    data = request.get_json(force=True, silent=True) or {}
+    requested_url = str(data.get("download_url") or "").strip() if isinstance(data, dict) else ""
+    if requested_url and not _is_trusted_github_url(requested_url):
+        return jsonify({"ok": False, "error": "Untrusted update download URL"}), 400
+
+    job_id = uuid.uuid4().hex[:8]
+    with jobs_lock:
+        _prune_jobs_locked()
+        jobs[job_id] = {
+            "status": "starting",
+            "progress": 0,
+            "platform": "update",
+            "mode": "apk",
+            "filename": "DinoFetch-Android-arm64.apk",
+            "logs": [],
+            "result": None,
+        }
+
+    def worker():
+        tmp_apk = None
+        try:
+            download_url = requested_url
+            apk_name = "DinoFetch-Android-arm64.apk"
+            if not download_url:
+                info = _fetch_remote_release_info()
+                download_url = str(info.get("download_url") or "")
+                apk_name = str(info.get("name") or apk_name)
+
+            if not _is_trusted_github_url(download_url):
+                raise RuntimeError("Invalid GitHub APK URL")
+
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["status"] = "downloading"
+                    jobs[job_id]["filename"] = apk_name
+            _append_log(job_id, f"Downloading update: {apk_name}")
+
+            req = urllib.request.Request(download_url, headers={"User-Agent": "DinoFetch/2.0"})
+            ctx = _ssl_context()
+            with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
+                total = _parse_int(resp.headers.get("Content-Length"), 0)
+                if is_android():
+                    fd, tmp_apk = tempfile.mkstemp(prefix="dinofetch_update_", suffix=".apk")
+                    os.close(fd)
+                    dest_path = tmp_apk
+                else:
+                    os.makedirs(BASE_DIR, exist_ok=True)
+                    dest_path = os.path.join(BASE_DIR, os.path.basename(apk_name))
+
+                downloaded = 0
+                with open(dest_path, "wb") as out_fh:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out_fh.write(chunk)
+                        downloaded += len(chunk)
+                        if total > 0:
+                            pct = round(min(99.0, downloaded * 100.0 / total), 1)
+                            with jobs_lock:
+                                if job_id in jobs:
+                                    jobs[job_id]["progress"] = pct
+
+            result = {
+                "success": True,
+                "name": os.path.basename(dest_path),
+                "size": downloaded,
+                "size_mb": round(downloaded / 1024 / 1024, 2),
+            }
+            if is_android():
+                from android_storage import export_to_public_downloads, launch_apk_installer
+
+                exp = export_to_public_downloads(dest_path, subdir="")
+                if not exp.get("exported"):
+                    raise RuntimeError(exp.get("error") or "Failed to save APK to Downloads")
+                result["exported"] = True
+                result["location"] = exp.get("location")
+                result["install_uri"] = exp.get("uri") or ""
+                _append_log(job_id, f"Saved update to {exp.get('location')}")
+                launch_res = launch_apk_installer(exp.get("uri"))
+                result["launch"] = launch_res
+                if launch_res.get("launched"):
+                    _append_log(job_id, "Opened Android package installer")
+                elif launch_res.get("needs_permission"):
+                    _append_log(job_id, "Enable 'Install unknown apps' for DinoFetch, then tap Install")
+            else:
+                result["file"] = dest_path
+                _append_log(job_id, f"Downloaded update to {dest_path}")
+
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["progress"] = 100
+                    jobs[job_id]["status"] = "done"
+                    jobs[job_id]["result"] = result
+        except Exception as exc:
+            _append_log(job_id, f"[error] Update failed: {exc}")
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["status"] = "error"
+                    jobs[job_id]["result"] = {"success": False, "error": str(exc)}
+        finally:
+            if tmp_apk and os.path.isfile(tmp_apk):
+                try:
+                    os.remove(tmp_apk)
+                except OSError:
+                    pass
+
+    threading.Thread(target=worker, daemon=True).start()
+    return jsonify({"ok": True, "job_id": job_id})
+
+
+@app.route("/api/update/install", methods=["POST"])
+def api_update_install():
+    if not is_android():
+        return jsonify({"launched": False, "error": "APK installer is Android-only"}), 400
+    data = request.get_json(force=True, silent=True) or {}
+    uri_str = str(data.get("uri") or "").strip() if isinstance(data, dict) else ""
+    try:
+        from android_storage import launch_apk_installer
+
+        res = launch_apk_installer(uri_str or None)
+        return jsonify(res), (200 if (res.get("launched") or res.get("needs_permission")) else 400)
+    except Exception as exc:
+        return jsonify({"launched": False, "error": str(exc)}), 500
 
 
 def _resolve_desktop_browser(raw_browser) -> str | None:
@@ -303,6 +506,11 @@ def api_cookies_pick():
         from android_storage import pick_cookies_file_via_picker
 
         picked = pick_cookies_file_via_picker()
+        if not picked.get("picked") and picked.get("error") == "Android activity not ready":
+            req = urllib.request.Request("http://127.0.0.1:5001/pick-cookies", data=b"", method="POST")
+            with urllib.request.urlopen(req, timeout=130) as resp:
+                picked = json.loads(resp.read().decode("utf-8"))
+
         if not picked.get("picked"):
             return jsonify({"ok": False, "error": picked.get("error") or "No file picked"}), 400
         saved = save_cookies_text(picked["content"])
@@ -490,13 +698,41 @@ def api_export(platform, filename):
     if not is_android():
         return jsonify({"exported": False, "url": f"/files/{platform}/{filename}?dl=1"})
     try:
-        from android_storage import export_to_public_downloads
-
-        res = export_to_public_downloads(target, platform)
+        res = export_and_record_android_file(target, platform)
         status_code = 200 if res.get("exported") else 500
         return jsonify(res), status_code
     except Exception as exc:
         return jsonify({"exported": False, "error": str(exc)}), 500
+
+
+@app.route("/api/open/<platform>/<path:filename>", methods=["POST"])
+def api_open_file(platform, filename):
+    if platform not in PLATFORM_FOLDERS:
+        return jsonify({"opened": False, "error": "unknown platform"}), 404
+    if not is_android():
+        return jsonify({"opened": False, "url": f"/files/{platform}/{filename}"})
+    entry = find_history_entry(platform, filename)
+    folder_real = os.path.realpath(PLATFORM_FOLDERS[platform])
+    fallback_path = os.path.realpath(os.path.join(folder_real, filename))
+    if not fallback_path.startswith(folder_real + os.sep) or not os.path.isfile(fallback_path):
+        fallback_path = None
+    uri_str = entry.get("uri") if entry else None
+    mime_type = entry.get("mime") if entry else None
+    path_str = (entry.get("path") if entry else None) or fallback_path
+    try:
+        from android_storage import open_exported_file
+
+        res = open_exported_file(uri_str=uri_str, mime_type=mime_type, path=path_str)
+        return jsonify(res), (200 if res.get("opened") else 400)
+    except Exception as exc:
+        return jsonify({"opened": False, "error": str(exc)}), 500
+
+
+@app.route("/api/library/<platform>/<path:filename>", methods=["DELETE"])
+def api_delete_library_item(platform, filename):
+    if platform not in PLATFORM_FOLDERS:
+        return jsonify({"deleted": False, "error": "unknown platform"}), 404
+    return jsonify({"deleted": remove_download_item(platform, filename)})
 
 
 @app.route("/files/<platform>/<path:filename>")

@@ -1,5 +1,6 @@
 """
-Android storage & runtime helpers for DinoFetch (python-for-android + pyjnius).
+Android storage, permissions, wakelock, file-open, and APK update helpers
+for DinoFetch (python-for-android + pyjnius).
 
 Safe to import on desktop/tests: pyjnius is imported lazily inside Android checks.
 """
@@ -7,18 +8,20 @@ import os
 import shutil
 import threading
 
-_PICK_REQUEST_CODE = 42091
-_MAX_COOKIE_BYTES = 2 * 1024 * 1024
-_PICK_LOCK = threading.Lock()
-
 _MIME_TYPES = {
     ".mp4": "video/mp4",
     ".webm": "video/webm",
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
     ".zip": "application/zip",
+    ".apk": "application/vnd.android.package-archive",
 }
 _CHUNK_SIZE = 64 * 1024
+_PICK_REQUEST_CODE = 42091
+_MAX_COOKIE_BYTES = 2 * 1024 * 1024
+_PICK_LOCK = threading.Lock()
+_WAKELOCK_LOCK = threading.Lock()
+_CPU_WAKELOCK = None
 
 
 def is_android() -> bool:
@@ -36,14 +39,31 @@ def _get_activity():
     return PythonActivity.mActivity
 
 
+def _get_context():
+    """Return running Android Activity or PythonService Context."""
+    from jnius import autoclass, cast
+
+    activity = _get_activity()
+    if activity is not None:
+        return cast("android.content.Context", activity.getApplicationContext())
+    try:
+        PythonService = autoclass("org.kivy.android.PythonService")
+        svc = PythonService.mService
+        if svc is not None:
+            return cast("android.content.Context", svc.getApplicationContext())
+    except Exception:
+        pass
+    return None
+
+
 def get_native_lib_dir() -> str | None:
     if not is_android():
         return None
     try:
-        activity = _get_activity()
-        if activity is None:
+        ctx = _get_context()
+        if ctx is None:
             return None
-        return activity.getApplicationInfo().nativeLibraryDir
+        return ctx.getApplicationInfo().nativeLibraryDir
     except Exception:
         return None
 
@@ -52,42 +72,90 @@ def get_files_dir() -> str | None:
     if not is_android():
         return None
     try:
-        activity = _get_activity()
-        if activity is None:
+        ctx = _get_context()
+        if ctx is None:
             return os.environ.get("ANDROID_PRIVATE")
-        return activity.getFilesDir().getAbsolutePath()
+        return ctx.getFilesDir().getAbsolutePath()
     except Exception:
         return os.environ.get("ANDROID_PRIVATE")
 
 
 def ensure_runtime_permissions() -> bool:
     """
-    On Android 7-9 (API < 29), request legacy external storage permission if needed.
-    Android 10+ (API >= 29) uses MediaStore.Downloads with zero storage permissions.
+    Request runtime permissions on Activity startup:
+      - POST_NOTIFICATIONS on Android 13+ (API 33+) for the background download notification
+      - WRITE/READ_EXTERNAL_STORAGE on Android 7-9 (API < 29)
     """
     if not is_android():
         return True
     try:
         from jnius import autoclass
 
-        VERSION = autoclass("android.os.Build$VERSION")
-        VERSION_CODES = autoclass("android.os.Build$VERSION_CODES")
-        if VERSION.SDK_INT >= VERSION_CODES.Q:
-            return True
-
         activity = _get_activity()
         if activity is None:
             return False
+
+        VERSION = autoclass("android.os.Build$VERSION")
+        VERSION_CODES = autoclass("android.os.Build$VERSION_CODES")
         Manifest_perm = autoclass("android.Manifest$permission")
         PackageManager = autoclass("android.content.pm.PackageManager")
-        write_perm = Manifest_perm.WRITE_EXTERNAL_STORAGE
-        read_perm = Manifest_perm.READ_EXTERNAL_STORAGE
-        if activity.checkSelfPermission(write_perm) == PackageManager.PERMISSION_GRANTED:
-            return True
-        activity.requestPermissions([write_perm, read_perm])
-        return False
+
+        needed = []
+        if VERSION.SDK_INT >= 33:
+            notif_perm = Manifest_perm.POST_NOTIFICATIONS
+            if activity.checkSelfPermission(notif_perm) != PackageManager.PERMISSION_GRANTED:
+                needed.append(notif_perm)
+
+        if VERSION.SDK_INT < VERSION_CODES.Q:
+            for perm in (Manifest_perm.WRITE_EXTERNAL_STORAGE, Manifest_perm.READ_EXTERNAL_STORAGE):
+                if activity.checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED:
+                    needed.append(perm)
+
+        if needed:
+            activity.requestPermissions(needed)
+            return False
+        return True
     except Exception:
         return False
+
+
+def acquire_cpu_wakelock() -> None:
+    """Hold a PARTIAL_WAKE_LOCK while active downloads run so CPU stays awake off-screen."""
+    global _CPU_WAKELOCK
+    if not is_android():
+        return
+    with _WAKELOCK_LOCK:
+        try:
+            if _CPU_WAKELOCK is not None and _CPU_WAKELOCK.isHeld():
+                return
+            from jnius import autoclass
+
+            ctx = _get_context()
+            if ctx is None:
+                return
+            Context = autoclass("android.content.Context")
+            PowerManager = autoclass("android.os.PowerManager")
+            pm = ctx.getSystemService(Context.POWER_SERVICE)
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DinoFetch::DownloadLock")
+            wl.setReferenceCounted(False)
+            wl.acquire()
+            _CPU_WAKELOCK = wl
+        except Exception:
+            pass
+
+
+def release_cpu_wakelock() -> None:
+    global _CPU_WAKELOCK
+    if not is_android():
+        return
+    with _WAKELOCK_LOCK:
+        try:
+            if _CPU_WAKELOCK is not None and _CPU_WAKELOCK.isHeld():
+                _CPU_WAKELOCK.release()
+        except Exception:
+            pass
+        finally:
+            _CPU_WAKELOCK = None
 
 
 def _mime_for(path: str) -> str:
@@ -95,9 +163,9 @@ def _mime_for(path: str) -> str:
     return _MIME_TYPES.get(ext, "application/octet-stream")
 
 
-def export_to_public_downloads(source_path: str, platform: str = "youtube") -> dict:
+def export_to_public_downloads(source_path: str, platform: str = "youtube", subdir: str | None = None) -> dict:
     """
-    Export a downloaded media file into the phone's public Downloads/DinoFetch/<platform>/ folder.
+    Export a file into the phone's public Download/DinoFetch/<platform>/ folder.
     Uses MediaStore.Downloads on Android 10+ (API 29+) and Environment.DIRECTORY_DOWNLOADS
     + MediaScannerConnection on Android 7-9 (API 24-28).
     """
@@ -106,21 +174,22 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube") -> d
     if not is_android():
         return {"exported": False, "error": "Not running on Android"}
 
-    plat = (platform or "youtube").strip().lower()
-    if plat not in ("youtube", "instagram", "facebook"):
+    plat = (subdir if subdir is not None else (platform or "youtube")).strip().lower()
+    if subdir is None and plat not in ("youtube", "instagram", "facebook"):
         plat = "other"
 
     filename = os.path.basename(source_path)
     mime_type = _mime_for(source_path)
-    rel_location = f"Download/DinoFetch/{plat}/{filename}"
+    rel_sub = f"DinoFetch/{plat}" if plat else "DinoFetch"
+    rel_location = f"Download/{rel_sub}/{filename}"
 
     try:
-        from jnius import autoclass, cast
+        from jnius import autoclass
 
-        activity = _get_activity()
-        if activity is None:
-            return {"exported": False, "error": "Android activity not ready"}
-        context = cast("android.content.Context", activity.getApplicationContext())
+        context = _get_context()
+        if context is None:
+            return {"exported": False, "error": "Android context not ready"}
+
         VERSION = autoclass("android.os.Build$VERSION")
         VERSION_CODES = autoclass("android.os.Build$VERSION_CODES")
         Environment = autoclass("android.os.Environment")
@@ -132,7 +201,7 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube") -> d
             MediaColumns = autoclass("android.provider.MediaStore$MediaColumns")
 
             resolver = context.getContentResolver()
-            rel_dir = f"{Environment.DIRECTORY_DOWNLOADS}/DinoFetch/{plat}"
+            rel_dir = f"{Environment.DIRECTORY_DOWNLOADS}/{rel_sub}"
 
             values = ContentValues()
             values.put(MediaColumns.DISPLAY_NAME, filename)
@@ -166,6 +235,7 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube") -> d
                     "exported": True,
                     "location": rel_location,
                     "uri": uri.toString(),
+                    "mime": mime_type,
                 }
             except Exception:
                 try:
@@ -179,7 +249,7 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube") -> d
         downloads_root = Environment.getExternalStoragePublicDirectory(
             Environment.DIRECTORY_DOWNLOADS
         ).getAbsolutePath()
-        dest_dir = os.path.join(downloads_root, "DinoFetch", plat)
+        dest_dir = os.path.join(downloads_root, "DinoFetch", plat) if plat else os.path.join(downloads_root, "DinoFetch")
         os.makedirs(dest_dir, exist_ok=True)
         dest_path = os.path.join(dest_dir, filename)
         with open(source_path, "rb") as src, open(dest_path, "wb") as dst:
@@ -195,9 +265,93 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube") -> d
             "exported": True,
             "location": rel_location,
             "path": dest_path,
+            "mime": mime_type,
         }
     except Exception as exc:
         return {"exported": False, "error": str(exc)}
+
+
+def open_exported_file(uri_str: str | None = None, mime_type: str | None = None, path: str | None = None) -> dict:
+    """Open an exported MediaStore file in Android's default player/viewer."""
+    if not is_android():
+        return {"opened": False, "error": "Not running on Android"}
+    try:
+        from jnius import autoclass
+
+        context = _get_context()
+        if context is None:
+            return {"opened": False, "error": "Android context not ready"}
+
+        Intent = autoclass("android.content.Intent")
+        Uri = autoclass("android.net.Uri")
+
+        if uri_str:
+            uri = Uri.parse(uri_str)
+            intent = Intent(Intent.ACTION_VIEW)
+            intent.setDataAndType(uri, mime_type or "*/*")
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return {"opened": True}
+
+        if path and os.path.exists(path):
+            DownloadManager = autoclass("android.app.DownloadManager")
+            intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return {"opened": True}
+
+        return {"opened": False, "error": "File is no longer available"}
+    except Exception as exc:
+        return {"opened": False, "error": str(exc)}
+
+
+def launch_apk_installer(uri_str: str | None = None) -> dict:
+    """
+    Launch Android's native package installer for a downloaded MediaStore APK URI.
+    If unknown-app-sources permission is missing, opens Settings for DinoFetch.
+    """
+    if not is_android():
+        return {"launched": False, "error": "Not running on Android"}
+    try:
+        from jnius import autoclass
+
+        context = _get_context()
+        if context is None:
+            return {"launched": False, "error": "Android context not ready"}
+
+        VERSION = autoclass("android.os.Build$VERSION")
+        Intent = autoclass("android.content.Intent")
+        Uri = autoclass("android.net.Uri")
+
+        if VERSION.SDK_INT >= 26:
+            pm = context.getPackageManager()
+            if not pm.canRequestPackageInstalls():
+                Settings = autoclass("android.provider.Settings")
+                pkg_uri = Uri.parse(f"package:{context.getPackageName()}")
+                perm_intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg_uri)
+                perm_intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(perm_intent)
+                return {
+                    "launched": False,
+                    "needs_permission": True,
+                    "message": "Allow 'Install unknown apps' for DinoFetch, then tap Install Update.",
+                }
+
+        if uri_str:
+            apk_uri = Uri.parse(uri_str)
+            intent = Intent(Intent.ACTION_VIEW)
+            intent.setDataAndType(apk_uri, "application/vnd.android.package-archive")
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return {"launched": True}
+
+        DownloadManager = autoclass("android.app.DownloadManager")
+        dm_intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+        dm_intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(dm_intent)
+        return {"launched": True, "opened_downloads": True}
+    except Exception as exc:
+        return {"launched": False, "error": str(exc)}
 
 
 def pick_cookies_file_via_picker(timeout: float = 120.0) -> dict:

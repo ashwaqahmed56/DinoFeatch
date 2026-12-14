@@ -7,6 +7,7 @@ Core downloader for YouTube / Instagram / Facebook.
 - Used by the web app (app.py), desktop GUI (gui.py), CLI (download.py), and Android APK
 """
 import http.cookiejar
+import json
 import os
 import random
 import re
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 import zipfile
@@ -166,7 +168,6 @@ def _init_android_runtime() -> dict:
 
         native_dir = get_native_lib_dir()
         files_dir = get_files_dir() or os.environ.get("ANDROID_PRIVATE")
-        ANDROID_DIAGNOSTICS.append(f"android native_dir={native_dir or 'none'}")
         if not native_dir:
             return info
 
@@ -187,7 +188,6 @@ def _init_android_runtime() -> dict:
                 _extract_zip_with_symlinks(ffmpeg_zip, extract_root)
                 with open(marker, "w", encoding="utf-8") as fh:
                     fh.write(expected_sig)
-                ANDROID_DIAGNOSTICS.append("extracted android ffmpeg shared libs")
             lib_dir = os.path.join(extract_root, "usr", "lib")
             if os.path.isdir(lib_dir):
                 cur_ld = os.environ.get("LD_LIBRARY_PATH", "")
@@ -196,25 +196,25 @@ def _init_android_runtime() -> dict:
                     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join([lib_dir] + parts)
 
         if os.path.exists(ffmpeg_bin):
-            ok, msg = _test_executable(ffmpeg_bin, ["-version"], accepted_codes=(0,))
+            ok, _msg = _test_executable(ffmpeg_bin, ["-version"], accepted_codes=(0,))
             if ok:
                 info["ffmpeg"] = ffmpeg_bin
-                ANDROID_DIAGNOSTICS.append(f"ffmpeg ready: {msg}")
+                ANDROID_DIAGNOSTICS.append("ffmpeg ready")
             else:
-                ANDROID_DIAGNOSTICS.append(f"ffmpeg disabled (exec failed): {msg}")
+                ANDROID_DIAGNOSTICS.append("ffmpeg unavailable; using progressive fallback")
         else:
-            ANDROID_DIAGNOSTICS.append("ffmpeg binary not bundled; using progressive fallback")
+            ANDROID_DIAGNOSTICS.append("ffmpeg unavailable; using progressive fallback")
 
         qjs_bin = os.path.join(native_dir, "libqjs.so")
         if os.path.exists(qjs_bin):
-            ok, msg = _test_executable(qjs_bin, ["--help"], accepted_codes=(0, 1))
+            ok, _msg = _test_executable(qjs_bin, ["--help"], accepted_codes=(0, 1))
             if ok:
                 info["qjs"] = qjs_bin
                 ANDROID_DIAGNOSTICS.append("quickjs ready")
             else:
-                ANDROID_DIAGNOSTICS.append(f"quickjs disabled: {msg}")
+                ANDROID_DIAGNOSTICS.append("quickjs unavailable")
     except Exception as exc:
-        ANDROID_DIAGNOSTICS.append(f"android runtime init warning: {exc}")
+        ANDROID_DIAGNOSTICS.append(f"runtime warning: {exc}")
     return info
 
 
@@ -257,6 +257,166 @@ PLATFORM_FOLDERS = {
     "instagram": os.path.join(BASE_DIR, "instagram"),
     "facebook": os.path.join(BASE_DIR, "facebook"),
 }
+
+_HISTORY_LOCK = threading.Lock()
+_MAX_HISTORY_ENTRIES = 200
+_WAKELOCK_DEPTH = 0
+_WAKELOCK_DEPTH_LOCK = threading.Lock()
+
+
+def _enter_wakelock() -> None:
+    """Reference-counted CPU wakelock so nested playlist item downloads keep CPU awake."""
+    global _WAKELOCK_DEPTH
+    if not is_android():
+        return
+    with _WAKELOCK_DEPTH_LOCK:
+        _WAKELOCK_DEPTH += 1
+        if _WAKELOCK_DEPTH == 1:
+            try:
+                from android_storage import acquire_cpu_wakelock
+
+                acquire_cpu_wakelock()
+            except Exception:
+                pass
+
+
+def _exit_wakelock() -> None:
+    global _WAKELOCK_DEPTH
+    if not is_android():
+        return
+    with _WAKELOCK_DEPTH_LOCK:
+        if _WAKELOCK_DEPTH > 0:
+            _WAKELOCK_DEPTH -= 1
+        if _WAKELOCK_DEPTH == 0:
+            try:
+                from android_storage import release_cpu_wakelock
+
+                release_cpu_wakelock()
+            except Exception:
+                pass
+
+
+def _history_file_path() -> str:
+    base = os.path.dirname(next(iter(PLATFORM_FOLDERS.values()), BASE_DIR)) if PLATFORM_FOLDERS else BASE_DIR
+    return os.path.join(base, "downloads_history.json")
+
+
+def _read_history() -> list[dict]:
+    path = _history_file_path()
+    if not os.path.isfile(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _write_history(entries: list[dict]) -> None:
+    path = _history_file_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(entries[-_MAX_HISTORY_ENTRIES:], fh, indent=2)
+    os.replace(tmp_path, path)
+
+
+def record_exported_history(entry: dict) -> None:
+    """Record an Android MediaStore-exported file so no duplicate private copy is needed."""
+    if not isinstance(entry, dict) or not entry.get("name") or not entry.get("platform"):
+        return
+    with _HISTORY_LOCK:
+        items = _read_history()
+        key = (entry["platform"], entry["name"])
+        items = [x for x in items if (x.get("platform"), x.get("name")) != key]
+        items.append(entry)
+        _write_history(items)
+
+
+def find_history_entry(platform: str, filename: str) -> dict | None:
+    with _HISTORY_LOCK:
+        for item in reversed(_read_history()):
+            if item.get("platform") == platform and item.get("name") == filename:
+                return dict(item)
+    return None
+
+
+def remove_download_item(platform: str, filename: str) -> bool:
+    removed = False
+    folder = PLATFORM_FOLDERS.get(platform)
+    if folder:
+        folder_real = os.path.realpath(folder)
+        target = os.path.realpath(os.path.join(folder_real, filename))
+        if target.startswith(folder_real + os.sep) and os.path.isfile(target):
+            try:
+                os.remove(target)
+                removed = True
+            except OSError:
+                pass
+    with _HISTORY_LOCK:
+        items = _read_history()
+        kept = [x for x in items if not (x.get("platform") == platform and x.get("name") == filename)]
+        if len(kept) != len(items):
+            _write_history(kept)
+            removed = True
+    return removed
+
+
+def export_and_record_android_file(fp: str, platform: str) -> dict:
+    """
+    Export fp to Download/DinoFetch/<platform>/, store metadata in downloads_history.json,
+    and remove the temporary internal copy once verified exported.
+    """
+    from android_storage import export_to_public_downloads
+
+    try:
+        st = os.stat(fp)
+        size = st.st_size
+        mtime = st.st_mtime
+    except OSError:
+        size = 0
+        mtime = time.time()
+
+    exp = export_to_public_downloads(fp, platform)
+    if exp.get("exported"):
+        name = os.path.basename(fp)
+        record_exported_history({
+            "name": name,
+            "platform": platform,
+            "size": size,
+            "size_mb": round(size / 1024 / 1024, 2),
+            "uri": exp.get("uri") or "",
+            "path": exp.get("path") or "",
+            "location": exp.get("location") or f"Download/DinoFetch/{platform}/{name}",
+            "mime": exp.get("mime") or "",
+            "exported": True,
+            "ts": mtime,
+        })
+        if os.path.isfile(fp):
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+    return exp
+
+
+def _export_android_files(paths: list[str], platform: str, log) -> tuple[list[str], list[str]]:
+    exported: list[str] = []
+    export_errors: list[str] = []
+    try:
+        for fp in paths:
+            exp = export_and_record_android_file(fp, platform)
+            if exp.get("exported"):
+                exported.append(exp["location"])
+                log(f"Saved to {exp['location']}")
+            elif exp.get("error"):
+                export_errors.append(exp["error"])
+                log(f"[warn] Export failed: {exp['error']}")
+    except Exception as exc:
+        export_errors.append(str(exc))
+        log(f"[warn] Android export error: {exc}")
+    return exported, export_errors
 
 
 # ---------- cookies management ----------
@@ -813,27 +973,12 @@ def _run_ytdlp_download(
         }
 
         if export_android and is_android():
-            try:
-                from android_storage import export_to_public_downloads
-
-                exported = []
-                export_errors = []
-                for fp in new_files:
-                    exp = export_to_public_downloads(fp, platform)
-                    if exp.get("exported"):
-                        exported.append(exp["location"])
-                        log(f"Exported to Android storage: {exp['location']}")
-                    elif exp.get("error"):
-                        export_errors.append(exp["error"])
-                        log(f"[warn] Export failed: {exp['error']}")
-                if exported:
-                    result["exported"] = exported
-                    result["public_folder"] = f"Download/DinoFetch/{platform}"
-                if export_errors:
-                    result["export_warning"] = "; ".join(export_errors)
-            except Exception as exc:
-                result["export_warning"] = str(exc)
-                log(f"[warn] Android export error: {exc}")
+            exported, export_errors = _export_android_files(new_files, platform, log)
+            if exported:
+                result["exported"] = exported
+                result["public_folder"] = f"Download/DinoFetch/{platform}"
+            if export_errors:
+                result["export_warning"] = "; ".join(export_errors)
 
         if not quiet:
             print("Done")
@@ -897,23 +1042,27 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
     fallback_cookie = None if cookies_disabled else (cookies or get_active_cookies_path())
     fallback_browser = None if cookies_disabled else cookies_from_browser
 
-    if try_cookieless_first:
-        res = _run_ytdlp_download(
+    _enter_wakelock()
+    try:
+        if try_cookieless_first:
+            res = _run_ytdlp_download(
+                url, platform, mode, quality, folder, start, end,
+                None, None,
+                progress_callback, log_callback, quiet, export_android, log_prefix,
+            )
+            if res.get("success") or not (fallback_cookie or fallback_browser):
+                return res
+            if log_callback:
+                auth_kind = f"browser:{fallback_browser}" if fallback_browser else "cookies.txt"
+                log_callback(f"{log_prefix}[retry] Cookieless failed; retrying with {auth_kind}...")
+
+        return _run_ytdlp_download(
             url, platform, mode, quality, folder, start, end,
-            None, None,
+            fallback_cookie, fallback_browser,
             progress_callback, log_callback, quiet, export_android, log_prefix,
         )
-        if res.get("success") or not (fallback_cookie or fallback_browser):
-            return res
-        if log_callback:
-            auth_kind = f"browser:{fallback_browser}" if fallback_browser else "cookies.txt"
-            log_callback(f"{log_prefix}[retry] Cookieless failed; retrying with {auth_kind}...")
-
-    return _run_ytdlp_download(
-        url, platform, mode, quality, folder, start, end,
-        fallback_cookie, fallback_browser,
-        progress_callback, log_callback, quiet, export_android, log_prefix,
-    )
+    finally:
+        _exit_wakelock()
 
 
 def download_batch_zip(
@@ -979,6 +1128,7 @@ def download_batch_zip(
     skipped_items: list[tuple[int, str, str, str]] = []
     failed_items: list[str] = []
     cookie_recovered = 0
+    _enter_wakelock()
 
     try:
         log(f"Pass 1/2: Downloading {total} item(s) without cookies...")
@@ -1121,46 +1271,65 @@ def download_batch_zip(
         }
 
         if is_android():
-            try:
-                from android_storage import export_to_public_downloads
-
-                exp = export_to_public_downloads(zip_path, plat)
-                if exp.get("exported"):
-                    result["exported"] = [exp["location"]]
-                    result["public_folder"] = f"Download/DinoFetch/{plat}"
-                    log(f"Exported ZIP to Android storage: {exp['location']}")
-                elif exp.get("error"):
-                    result["export_warning"] = exp["error"]
-                    log(f"[warn] ZIP export failed: {exp['error']}")
-            except Exception as exc:
-                result["export_warning"] = str(exc)
-                log(f"[warn] ZIP export error: {exc}")
+            exported, export_errors = _export_android_files([zip_path], plat, log)
+            if exported:
+                result["exported"] = exported
+                result["public_folder"] = f"Download/DinoFetch/{plat}"
+            if export_errors:
+                result["export_warning"] = "; ".join(export_errors)
 
         log(f"ZIP ready: {os.path.basename(zip_path)} (cookie retries succeeded: {cookie_recovered})")
         return result
     finally:
         shutil.rmtree(batch_dir, ignore_errors=True)
+        _exit_wakelock()
 
 
 def list_downloads():
-    """Return {platform: [files]} sorted oldest->newest for the web/desktop apps."""
+    """Return {platform: [files]} sorted oldest->newest for web/desktop/Android."""
+    history_by_plat: dict[str, dict[str, dict]] = {p: {} for p in PLATFORM_FOLDERS}
+    for entry in _read_history():
+        plat = entry.get("platform")
+        name = entry.get("name")
+        if plat in history_by_plat and name:
+            history_by_plat[plat][name] = {
+                "name": name,
+                "size": int(entry.get("size") or 0),
+                "size_mb": float(entry.get("size_mb") or 0.0),
+                "exported": bool(entry.get("exported", True)),
+                "location": entry.get("location") or f"Download/DinoFetch/{plat}/{name}",
+                "uri": entry.get("uri") or "",
+                "path": entry.get("path") or "",
+                "mime": entry.get("mime") or "",
+                "_ts": float(entry.get("ts") or 0.0),
+            }
+
+    android_now = is_android()
     result = {}
     for plat, folder in PLATFORM_FOLDERS.items():
-        items = []
+        merged: dict[str, tuple[float, dict]] = {}
+        for name, h_item in history_by_plat.get(plat, {}).items():
+            ts = h_item.pop("_ts", 0.0)
+            merged[name] = (ts, h_item)
+
         if os.path.exists(folder):
             for f in os.listdir(folder):
                 fp = os.path.join(folder, f)
                 if os.path.isfile(fp) and f.lower().endswith(MEDIA_EXTS):
                     st = os.stat(fp)
-                    items.append((
-                        st.st_mtime,
-                        f,
-                        {
-                            "name": f,
-                            "size": st.st_size,
-                            "size_mb": round(st.st_size / 1024 / 1024, 2),
-                        },
-                    ))
-        items.sort(key=lambda row: (row[0], row[1]))
-        result[plat] = [row[2] for row in items]
+                    existing = merged.get(f)
+                    item = {
+                        "name": f,
+                        "size": st.st_size,
+                        "size_mb": round(st.st_size / 1024 / 1024, 2),
+                        "exported": bool(existing[1].get("exported")) if existing else (not android_now),
+                    }
+                    if existing:
+                        for k in ("location", "uri", "path", "mime"):
+                            if existing[1].get(k):
+                                item[k] = existing[1][k]
+                    merged[f] = (st.st_mtime, item)
+
+        ordered = sorted(merged.values(), key=lambda row: (row[0], row[1]["name"]))
+        result[plat] = [row[1] for row in ordered]
     return result

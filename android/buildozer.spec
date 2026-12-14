@@ -32,12 +32,14 @@ android.presplash_color = #04060c
 #   ffmpeg + qjs native binaries are packaged via android.add_libs_arm64_v8a.
 requirements = python3,openssl,pyjnius,flask,yt-dlp,yt-dlp-ejs,certifi,urllib3,requests,mutagen,websockets,pycryptodome
 
+# (list) Background Foreground Service for uninterrupted playlist downloads
+services = engine:service_engine.py:foreground:foregroundServiceType=dataSync
+
 # (str) Supported orientation
 orientation = portrait
 
 # (list) Permissions
-# WRITE/READ_EXTERNAL_STORAGE are used only on Android 7-9; Android 10+ uses MediaStore.Downloads.
-android.permissions = INTERNET,ACCESS_NETWORK_STATE,WAKE_LOCK,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE
+android.permissions = INTERNET,ACCESS_NETWORK_STATE,WAKE_LOCK,FOREGROUND_SERVICE,FOREGROUND_SERVICE_DATA_SYNC,POST_NOTIFICATIONS,REQUEST_INSTALL_PACKAGES,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE
 
 # (bool) Keep screen/CPU awake while DinoFetch is open for downloads
 android.wakelock = True
@@ -89,7 +91,7 @@ p4a.branch = develop
 # (str) Native WebView bootstrap
 p4a.bootstrap = webview
 
-# (int) Port the WebView loads — must match android/main.py
+# (int) Port the WebView loads — must match android/service_engine.py
 p4a.port = 5000
 
 # (str) Custom p4a hook for DinoFetch loading splash

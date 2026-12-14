@@ -133,14 +133,12 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
 .logline.err{color:var(--red)}
 .logline.warn{color:var(--amb)}
 .logline.ok{color:var(--grn)}
-.note{margin-top:12px;border:1px dashed var(--line);border-radius:8px;padding:10px 12px;
-  font-size:11.5px;color:var(--dim);line-height:1.7}
-.note b{color:var(--amb)}
 footer{text-align:center;color:var(--dim);font-size:11px;margin-top:20px}
 footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);vertical-align:-1px;animation:blink 1s infinite}
-.upd-btn{background:none;border:1px solid var(--line);color:var(--cyn);border-radius:6px;padding:4px 9px;
+.upd-btn,.upd-install{background:none;border:1px solid var(--line);color:var(--cyn);border-radius:6px;padding:5px 10px;
   font-family:inherit;font-size:11px;cursor:pointer;margin-top:8px}
-.upd-out{font-size:11px;margin-top:6px;color:var(--dim)}
+.upd-install{border-color:var(--grn);color:var(--grn);margin-left:6px}
+.upd-out{font-size:11px;margin-top:6px;color:var(--dim);line-height:1.5}
 .upd-out a{color:var(--grn)}
 </style>
 </head>
@@ -149,7 +147,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
 
   <div class="boot">
     <div class="row1"><span class="led"></span><span class="ps1">root@dinofetch:~$</span><span class="cmd">./dinofetch --v2.0</span></div>
-    <div class="ver" id="sysinfo">engine <b>yt-dlp</b> · targets <b>youtube|instagram|facebook</b> · out <b>mp4|mp3</b> · status <b style="color:var(--grn)">ONLINE</b></div>
+    <div class="ver" id="sysinfo">ffmpeg <b>yes</b> · out <b>mp4|mp3</b> · status <b style="color:var(--grn)">ONLINE</b></div>
   </div>
 
   <div class="sec">
@@ -232,7 +230,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
   </div>
 
   <div class="sec">
-    <div class="sec-h"><span>[2] LOCAL STORAGE</span><button class="act" id="refresh" type="button">[refresh]</button></div>
+    <div class="sec-h"><span>[2] DOWNLOADS</span><button class="act" id="refresh" type="button">[refresh]</button></div>
     <div class="sec-b" id="lib"></div>
   </div>
 
@@ -243,12 +241,9 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
     </div>
   </div>
 
-  <div class="note" id="notebox">paths → <b>downloads/youtube</b> · <b>downloads/instagram</b> · <b>downloads/facebook</b><br>
-  playlists → paste a playlist link (or tap <b>LIST PL</b>) to list videos and download as a <b>.zip</b>.</div>
-
   <footer>
-    dinofetch v2.0 // stable <span class="cur"></span><br>
-    <button type="button" class="upd-btn" id="chkUpdate">[check latest APK release]</button>
+    DinoFetch v2.0 · Developed by Ashwaq Ahmed <span class="cur"></span><br>
+    <button type="button" class="upd-btn" id="chkUpdate">[check for updates]</button>
     <div class="upd-out" id="updOut"></div>
   </footer>
 </div>
@@ -588,6 +583,7 @@ plDownloadBtn.onclick=startBatchDownload;
 urlInput.addEventListener('keydown',(e)=>{if(e.key==='Enter'){e.preventDefault();if(!go.disabled)startDownload();}});
 
 function poll(id){
+  let pollFailures=0;
   pollTimer=setInterval(async()=>{
     try{
       const r=await fetch('/api/status/'+encodeURIComponent(id)+'?since='+logOffset);
@@ -599,6 +595,7 @@ function poll(id){
         addLog('[error] '+(j.error||('HTTP '+r.status)),'err');
         return;
       }
+      pollFailures=0;
       if(Array.isArray(j.logs)&&j.logs.length){
         j.logs.forEach(line=>addLog(line));
         logOffset=j.log_count||logOffset+j.logs.length;
@@ -632,9 +629,12 @@ function poll(id){
         if(low.includes('bot')||low.includes('sign in')||low.includes('cookie'))toggleAuth(true);
       }
     }catch(err){
-      clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
-      setTermLine('perr','[FAIL] '+(err.message||'connection lost'));
-      addLog('[error] '+(err.message||'connection lost'),'err');
+      pollFailures++;
+      if(pollFailures>=8){
+        clearInterval(pollTimer);pollTimer=null;go.disabled=false;plDownloadBtn.disabled=false;
+        setTermLine('perr','[FAIL] '+(err.message||'connection lost'));
+        addLog('[error] '+(err.message||'connection lost'),'err');
+      }
     }
   },1000);
 }
@@ -649,19 +649,37 @@ async function exportToAndroid(p, name, btn){
     const d=await r.json();
     if(r.ok&&d.exported){
       setTermLine('pok','[OK] saved to '+d.location);
-      addLog('Exported '+name+' -> '+d.location,'ok');
-      btn.textContent='SAVED';
+      addLog('Saved '+name+' -> '+d.location,'ok');
+      await loadLib();
     }else{
       setTermLine('perr','[FAIL] '+(d.error||('HTTP '+r.status)));
       addLog('[error] Export failed: '+(d.error||r.status),'err');
       btn.textContent=orig;
+      btn.disabled=false;
     }
   }catch(err){
     setTermLine('perr','[FAIL] '+(err.message||'export failed'));
     addLog('[error] '+(err.message||'export failed'),'err');
     btn.textContent=orig;
+    btn.disabled=false;
+  }
+}
+
+async function openExportedFile(p, name, btn){
+  btn.disabled=true;
+  const orig=btn.textContent;
+  btn.textContent='...';
+  try{
+    const r=await fetch('/api/open/'+encodeURIComponent(p)+'/'+encodeURIComponent(name),{method:'POST'});
+    const d=await r.json();
+    if(!r.ok||!d.opened){
+      addLog('[warn] '+(d.error||'Could not open file from Download/DinoFetch'),'warn');
+    }
+  }catch(err){
+    addLog('[warn] '+(err.message||'open failed'),'warn');
   }finally{
-    setTimeout(()=>{btn.disabled=false;if(btn.textContent==='SAVED')btn.textContent=orig;},1800);
+    btn.textContent=orig;
+    btn.disabled=false;
   }
 }
 
@@ -676,9 +694,10 @@ async function loadLib(){
       const files=lib[p]||[];
       const hd=document.createElement('div');
       hd.className='libh';
-      hd.appendChild(document.createTextNode('~/downloads/'+p+' '));
+      const dirLabel=isAndroid?('Download/DinoFetch/'+p):('~/downloads/'+p);
+      hd.appendChild(document.createTextNode(dirLabel+' '));
       const cnt=document.createElement('span');
-      cnt.textContent='('+files.length+' files)';
+      cnt.textContent='('+files.length+')';
       hd.appendChild(cnt);
       root.appendChild(hd);
 
@@ -704,7 +723,9 @@ async function loadLib(){
         nm.appendChild(document.createTextNode(f.name));
         const sz=document.createElement('span');
         sz.className='sz';
-        sz.textContent=f.size_mb+' MB';
+        sz.textContent=isAndroid
+          ?(f.size_mb+' MB · '+(f.exported===false?'tap RETRY to save':'in Downloads'))
+          :(f.size_mb+' MB');
         nm.appendChild(sz);
 
         row.appendChild(tag);
@@ -714,8 +735,13 @@ async function loadLib(){
           const btn=document.createElement('button');
           btn.type='button';
           btn.className='getbtn';
-          btn.textContent='SAVE';
-          btn.onclick=()=>exportToAndroid(p,f.name,btn);
+          if(f.exported===false){
+            btn.textContent='RETRY';
+            btn.onclick=()=>exportToAndroid(p,f.name,btn);
+          }else{
+            btn.textContent='OPEN';
+            btn.onclick=()=>openExportedFile(p,f.name,btn);
+          }
           row.appendChild(btn);
         }else{
           const a=document.createElement('a');
@@ -731,31 +757,121 @@ async function loadLib(){
     root.textContent='';
     const em=document.createElement('div');
     em.className='empty';
-    em.textContent='ERR: could not load library ('+(err.message||err)+')';
+    em.textContent='ERR: could not load downloads ('+(err.message||err)+')';
     root.appendChild(em);
   }
 }
 
-document.getElementById('chkUpdate').onclick=async()=>{
+async function launchApkInstaller(uri, out){
+  try{
+    const r=await fetch('/api/update/install',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({uri:uri||''})
+    });
+    const d=await r.json();
+    if(d.launched){
+      addLog('Installer launched — confirm Update on your phone','ok');
+    }else if(d.needs_permission){
+      out.textContent=d.message||'Allow "Install unknown apps", then tap Install Update.';
+      addLog('[warn] '+out.textContent,'warn');
+    }else if(d.error){
+      addLog('[warn] Installer error: '+d.error,'warn');
+    }
+  }catch(err){
+    addLog('[warn] Installer launch failed: '+(err.message||err),'warn');
+  }
+}
+
+function showInstallButton(out, uri, label){
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.className='upd-install';
+  btn.textContent=label||'Install Update';
+  btn.onclick=()=>launchApkInstaller(uri, out);
+  out.appendChild(btn);
+}
+
+const chkUpdateBtn=document.getElementById('chkUpdate');
+chkUpdateBtn.onclick=async()=>{
   const out=document.getElementById('updOut');
-  out.textContent='Checking GitHub Releases...';
+  chkUpdateBtn.disabled=true;
+  out.textContent='Checking for updates...';
   try{
     const r=await fetch('/api/check-update');
     const d=await r.json();
     if(!r.ok||!d.ok){
       out.textContent='Update check failed: '+(d.error||('HTTP '+r.status));
+      chkUpdateBtn.disabled=false;
       return;
     }
-    out.textContent='';
-    out.appendChild(document.createTextNode('Latest '+d.name+' ('+d.size_mb+' MB) — '));
-    const a=document.createElement('a');
-    a.href=d.download_url;
-    a.target='_blank';
-    a.rel='noopener';
-    a.textContent='Download APK';
-    out.appendChild(a);
+    if(d.update_available===false){
+      out.textContent='Already up to date (v'+(d.local_version||d.version||'2.0')+').';
+      chkUpdateBtn.disabled=false;
+      return;
+    }
+
+    out.textContent='Update found ('+d.name+(d.size_mb?(', '+d.size_mb+' MB'):'')+') — starting download...';
+    addLog('Update available: '+d.name+' — downloading...','ok');
+
+    const dlResp=await fetch('/api/update/download',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({download_url:d.download_url})
+    });
+    const dlData=await dlResp.json();
+    if(!dlResp.ok||!dlData.ok){
+      out.textContent='Could not start update download: '+(dlData.error||dlResp.status);
+      chkUpdateBtn.disabled=false;
+      return;
+    }
+
+    const updJobId=dlData.job_id;
+    let updOffset=0, updFails=0;
+    const updTimer=setInterval(async()=>{
+      try{
+        const sr=await fetch('/api/status/'+encodeURIComponent(updJobId)+'?since='+updOffset);
+        const sj=await sr.json();
+        if(!sr.ok)throw new Error(sj.error||('HTTP '+sr.status));
+        updFails=0;
+        if(Array.isArray(sj.logs)&&sj.logs.length){
+          sj.logs.forEach(line=>addLog(line));
+          updOffset=sj.log_count||updOffset+sj.logs.length;
+        }
+        if(sj.status==='downloading'||sj.status==='starting'){
+          out.textContent='Downloading update... '+(sj.progress||0)+'%';
+          return;
+        }
+        clearInterval(updTimer);
+        chkUpdateBtn.disabled=false;
+        const res=sj.result||{};
+        if(sj.status==='done'&&res.success){
+          out.textContent='';
+          if(isAndroid){
+            const launch=res.launch||{};
+            const msg=launch.needs_permission
+              ?(launch.message||'Allow "Install unknown apps", then tap Install Update: ')
+              :('Update downloaded ('+(res.location||'Download/DinoFetch')+') — ');
+            out.appendChild(document.createTextNode(msg));
+            showInstallButton(out, res.install_uri||'', 'Install Update');
+          }else{
+            out.textContent='Downloaded '+(res.name||'APK')+' ('+(res.size_mb||0)+' MB).';
+          }
+        }else{
+          out.textContent='Update download failed: '+(res.error||'unknown error');
+        }
+      }catch(pollErr){
+        updFails++;
+        if(updFails>=8){
+          clearInterval(updTimer);
+          chkUpdateBtn.disabled=false;
+          out.textContent='Update check interrupted: '+(pollErr.message||pollErr);
+        }
+      }
+    },700);
   }catch(err){
-    out.textContent='Update check error: '+(err.message||err);
+    out.textContent='Update check failed: '+(err.message||err);
+    chkUpdateBtn.disabled=false;
   }
 };
 
@@ -775,10 +891,8 @@ async function init(){
         if(b){const el=document.createElement('b');el.textContent=t;sys.appendChild(el);}
         else sys.appendChild(document.createTextNode(t));
       };
-      add('engine '); add('yt-dlp',true);
-      add(' · ffmpeg '); add(info.ffmpeg?'yes':'no',true);
+      add('ffmpeg '); add(info.ffmpeg?'ready':'fallback',true);
       add(' · out '); add(info.ffmpeg?'mp4|mp3':'mp4|m4a',true);
-      if(info.version_code){add(' · build '); add('#'+info.version_code,true);}
       add(' · status ');
       const st=document.createElement('b');
       st.style.color='var(--grn)';
@@ -790,16 +904,15 @@ async function init(){
       }else{
         addLog('[sys] ffmpeg='+(info.ffmpeg?'ready':'not found')+' android='+isAndroid);
       }
-
-      const note=document.getElementById('notebox');
-      if(isAndroid){
-        note.innerHTML='android downloads → <b>Download/DinoFetch/youtube</b> · <b>instagram</b> · <b>facebook</b><br>playlists → paste a playlist link (or tap <b>LIST PL</b>) to list videos &amp; download a <b>.zip</b> directly to Downloads.';
-      }
     }
   }catch(_e){}
   await refreshCookiesStatus();
   loadLib();
 }
+
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'){loadLib();}
+});
 
 document.getElementById('refresh').onclick=loadLib;
 init();

@@ -118,7 +118,7 @@ def stage(
     for rel in ("app.py", "media_downloader.py"):
         shutil.copy2(os.path.join(ROOT, rel), os.path.join(out_dir, rel))
 
-    for rel in ("main.py", "android_storage.py", "buildozer.spec", "p4a_hook.py"):
+    for rel in ("main.py", "service_engine.py", "android_storage.py", "buildozer.spec", "p4a_hook.py"):
         shutil.copy2(os.path.join(ANDROID_DIR, rel), os.path.join(out_dir, rel))
 
     for folder in ("templates", "static"):
@@ -189,6 +189,7 @@ def stage(
 
     required = [
         "main.py",
+        "service_engine.py",
         "app.py",
         "media_downloader.py",
         "android_storage.py",

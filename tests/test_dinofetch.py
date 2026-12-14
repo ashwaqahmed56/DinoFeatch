@@ -839,3 +839,176 @@ def test_single_video_cookieless_first_then_cookie_fallback(tmp_path):
     assert res["success"] is True
     assert res["used_cookies"] is True
     assert seen_cookie_flags == [False, True]
+
+
+def test_android_export_prunes_duplicate_and_opens_history(tmp_path):
+    yt_dir = tmp_path / "youtube"
+    ig_dir = tmp_path / "instagram"
+    fb_dir = tmp_path / "facebook"
+    for d in (yt_dir, ig_dir, fb_dir):
+        d.mkdir(parents=True)
+    song = yt_dir / "track.mp3"
+    song.write_bytes(b"ID3-audio")
+
+    with mock.patch.dict(
+        media_downloader.PLATFORM_FOLDERS,
+        {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+        clear=True,
+    ), mock.patch.dict(
+        flask_module.PLATFORM_FOLDERS,
+        {"youtube": str(yt_dir), "instagram": str(ig_dir), "facebook": str(fb_dir)},
+        clear=True,
+    ), mock.patch("media_downloader.is_android", return_value=True), \
+       mock.patch("app.is_android", return_value=True), \
+       mock.patch(
+           "android_storage.export_to_public_downloads",
+           return_value={
+               "exported": True,
+               "location": "Download/DinoFetch/youtube/track.mp3",
+               "uri": "content://media/external/downloads/99",
+               "mime": "audio/mpeg",
+           },
+       ), \
+       mock.patch("android_storage.open_exported_file", return_value={"opened": True}) as m_open:
+        exp = media_downloader.export_and_record_android_file(str(song), "youtube")
+        assert exp["exported"] is True
+        assert not song.exists()  # duplicate private copy removed after verified MediaStore export
+
+        client = flask_module.app.test_client()
+        lib = client.get("/api/library").get_json()
+        assert len(lib["youtube"]) == 1
+        assert lib["youtube"][0]["name"] == "track.mp3"
+        assert lib["youtube"][0]["exported"] is True
+        assert lib["youtube"][0]["uri"] == "content://media/external/downloads/99"
+
+        opened = client.post("/api/open/youtube/track.mp3")
+        assert opened.status_code == 200
+        m_open.assert_called_once()
+        assert m_open.call_args.kwargs["uri_str"] == "content://media/external/downloads/99"
+        assert m_open.call_args.kwargs["mime_type"] == "audio/mpeg"
+
+
+def test_check_update_ssl_and_download_install(tmp_path):
+    import ssl as _ssl
+
+    assert isinstance(flask_module._ssl_context(), _ssl.SSLContext)
+
+    class FakeResp:
+        def __init__(self, body: bytes, headers=None):
+            self._stream = io.BytesIO(body)
+            self.headers = headers or {}
+
+        def read(self, n=-1):
+            return self._stream.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    client = flask_module.app.test_client()
+    meta_newer = json.dumps({
+        "version": "2.0",
+        "version_code": 99,
+        "apk_name": "DinoFetch-Android-arm64.apk",
+        "size": 1024 * 1024,
+        "download_url": "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/DinoFetch-Android-arm64.apk",
+    }).encode("utf-8")
+
+    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0", "version_code": 10}), \
+         mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_newer)) as m_open:
+        r = client.get("/api/check-update")
+        assert r.status_code == 200
+        d = r.get_json()
+        assert d["update_available"] is True
+        assert d["remote_code"] == 99
+        assert d["local_code"] == 10
+        assert "context" in m_open.call_args.kwargs
+
+    meta_same = json.dumps({"version": "2.0", "version_code": 10}).encode("utf-8")
+    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0", "version_code": 10}), \
+         mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_same)):
+        r = client.get("/api/check-update")
+        assert r.status_code == 200
+        assert r.get_json()["update_available"] is False
+
+    bad = client.post("/api/update/download", json={"download_url": "https://evil.example.com/bad.apk"})
+    assert bad.status_code == 400
+
+    apk_bytes = b"PK\x03\x04fake-apk-bytes"
+    with mock.patch("app.is_android", return_value=True), \
+         mock.patch(
+             "app.urllib.request.urlopen",
+             return_value=FakeResp(apk_bytes, headers={"Content-Length": str(len(apk_bytes))}),
+         ), \
+         mock.patch(
+             "android_storage.export_to_public_downloads",
+             return_value={
+                 "exported": True,
+                 "location": "Download/DinoFetch/DinoFetch-Android-arm64.apk",
+                 "uri": "content://media/external/downloads/555",
+                 "mime": "application/vnd.android.package-archive",
+             },
+         ), \
+         mock.patch("android_storage.launch_apk_installer", return_value={"launched": True}) as m_inst:
+        dl = client.post(
+            "/api/update/download",
+            json={"download_url": "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/DinoFetch-Android-arm64.apk"},
+        )
+        assert dl.status_code == 200
+        job_id = dl.get_json()["job_id"]
+        deadline = time.time() + 5.0
+        status_json = {}
+        while time.time() < deadline:
+            status_json = client.get(f"/api/status/{job_id}").get_json()
+            if status_json["status"] in ("done", "error"):
+                break
+            time.sleep(0.02)
+        assert status_json["status"] == "done"
+        assert status_json["result"]["install_uri"] == "content://media/external/downloads/555"
+        m_inst.assert_called_once_with("content://media/external/downloads/555")
+
+        inst = client.post("/api/update/install", json={"uri": "content://media/external/downloads/555"})
+        assert inst.status_code == 200
+        assert inst.get_json()["launched"] is True
+
+
+def test_cookies_pick_service_loopback_fallback(tmp_path):
+    cookie_path = tmp_path / "cookies.txt"
+    sample_netscape = (
+        "# Netscape HTTP Cookie File\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tloopback_val\n"
+    )
+
+    class FakeResp:
+        def __init__(self, payload: bytes):
+            self._payload = payload
+
+        def read(self):
+            return self._payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    bridge_json = json.dumps({"picked": True, "content": sample_netscape}).encode("utf-8")
+    with mock.patch("media_downloader.cookies_file_path", return_value=str(cookie_path)), \
+         mock.patch("app.is_android", return_value=True), \
+         mock.patch("android_storage.pick_cookies_file_via_picker", return_value={"picked": False, "error": "Android activity not ready"}), \
+         mock.patch("app.urllib.request.urlopen", return_value=FakeResp(bridge_json)) as m_bridge:
+        client = flask_module.app.test_client()
+        r = client.post("/api/cookies/pick")
+        assert r.status_code == 200
+        assert r.get_json()["cookie_count"] == 1
+        assert m_bridge.call_args.args[0].full_url == "http://127.0.0.1:5001/pick-cookies"
+
+
+def test_ui_footer_and_no_clutter():
+    html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
+    assert "Developed by Ashwaq Ahmed" in html
+    assert "[2] DOWNLOADS" in html
+    assert "build #" not in html
+    assert "notebox" not in html
