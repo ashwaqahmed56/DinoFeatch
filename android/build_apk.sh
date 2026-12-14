@@ -14,6 +14,7 @@ if [ ! -f "$HOME/.android/debug.keystore" ] && [ -f "$ROOT_DIR/android/debug.key
   mkdir -p "$HOME/.android"
   cp "$ROOT_DIR/android/debug.keystore" "$HOME/.android/debug.keystore"
 fi
+export ANDROID_USER_HOME="$HOME/.android"
 
 echo "[2/3] Checking & patching Buildozer..."
 if ! command -v buildozer >/dev/null 2>&1; then

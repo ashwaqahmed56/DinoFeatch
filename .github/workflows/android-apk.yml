@@ -83,13 +83,16 @@ jobs:
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          mkdir -p ~/.android
+          mkdir -p "$HOME/.android" "${XDG_CONFIG_HOME:-$HOME/.config}/.android"
           if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            echo "$ANDROID_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
           else
-            cp android/debug.keystore ~/.android/debug.keystore
+            cp android/debug.keystore "$HOME/.android/debug.keystore"
           fi
-          keytool -list -keystore ~/.android/debug.keystore -storepass android >/dev/null
+          cp "$HOME/.android/debug.keystore" "${XDG_CONFIG_HOME:-$HOME/.config}/.android/debug.keystore"
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+          echo "Expected keystore SHA-256:"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | grep -E "Alias name:|SHA256:|Valid from:"
 
       - name: Stage Android bundle + arm64 FFmpeg & QuickJS
         run: |
@@ -158,12 +161,21 @@ jobs:
         run: |
           buildozer -v android debug || (echo "Retrying APK build after 15s..." && sleep 15 && buildozer -v android debug)
 
-      - name: Collect APK & version metadata
+      - name: Collect APK & version metadata (and verify signing cert)
         run: |
           mkdir -p dist
           APK_PATH=$(ls -1 build/android/bin/*.apk | head -n 1)
           echo "Found APK: $APK_PATH"
           cp "$APK_PATH" dist/DinoFetch-Android-arm64.apk
+          EXPECTED_SHA=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | sed -n 's/.*SHA256: //p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          APKSIGNER=$(find "$HOME/.buildozer/android/platform/android-sdk/build-tools" /usr/local/lib/android/sdk/build-tools -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)
+          APK_SHA=$("$APKSIGNER" verify --print-certs dist/DinoFetch-Android-arm64.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          echo "Expected SHA256: $EXPECTED_SHA"
+          echo "APK cert SHA256: $APK_SHA"
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$APK_SHA" ]; then
+            echo "ERROR: APK signing certificate does not match persistent keystore!"
+            exit 1
+          fi
           VERSION_CODE=$((100 + ${{ github.run_number }}))
           APK_SIZE=$(stat -c%s dist/DinoFetch-Android-arm64.apk)
           printf '{"version":"2.0","version_code":%s,"apk_name":"DinoFetch-Android-arm64.apk","size":%s,"sha":"%s"}\n' \
