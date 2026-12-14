@@ -29,45 +29,45 @@ _CUSTOM_LOAD_HTML = """<!DOCTYPE html>
 
 _CUSTOM_LOAD_CSS = """*{box-sizing:border-box;margin:0;padding:0}
 html,body{
-  height:100%;background:#04060c;color:#c9d6e8;
+  height:100%;background:#0D0D0D;color:#f2ede8;
   font-family:Consolas,Menlo,monospace;
   background-image:
-    linear-gradient(rgba(0,229,255,.045) 1px,transparent 1px),
-    linear-gradient(90deg,rgba(0,229,255,.045) 1px,transparent 1px);
+    linear-gradient(rgba(137,28,28,.11) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(137,28,28,.11) 1px,transparent 1px);
   background-size:28px 28px;
 }
 .boot-wrap{
   min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
 }
 .card{
-  width:100%;max-width:340px;background:rgba(10,15,26,.95);
-  border:1px solid #1b2740;border-radius:14px;padding:28px 22px;text-align:center;
-  box-shadow:0 0 32px rgba(0,255,136,.10);
+  width:100%;max-width:340px;background:rgba(20,20,20,.96);
+  border:1px solid #891C1C;border-radius:14px;padding:28px 22px;text-align:center;
+  box-shadow:0 0 32px rgba(137,28,28,.25);
 }
 .logo{
-  width:88px;height:88px;border-radius:20px;margin:0 auto 18px;display:block;
-  border:1px solid #1b2740;box-shadow:0 0 22px rgba(0,255,136,.18);
+  width:92px;height:92px;border-radius:20px;margin:0 auto 18px;display:block;
+  border:1px solid #891C1C;box-shadow:0 0 22px rgba(249,200,14,.20);
 }
 .prompt{
   display:flex;align-items:center;justify-content:center;gap:8px;
-  font-size:14px;color:#00ff88;font-weight:bold;
+  font-size:14px;color:#F9C80E;font-weight:bold;
 }
 .prompt b{color:#ffffff}
 .led{
-  width:8px;height:8px;border-radius:50%;background:#00ff88;
-  box-shadow:0 0 8px #00ff88;animation:pulse 1.2s infinite;
+  width:8px;height:8px;border-radius:50%;background:#F9C80E;
+  box-shadow:0 0 8px #F9C80E;animation:pulse 1.2s infinite;
 }
-.sub{color:#5b6b87;font-size:12px;margin-top:10px}
+.sub{color:#9d928c;font-size:12px;margin-top:10px}
 .track{
-  margin:18px auto 10px;height:6px;width:100%;background:#02040a;
-  border:1px solid #1b2740;border-radius:999px;overflow:hidden;
+  margin:18px auto 10px;height:6px;width:100%;background:#070707;
+  border:1px solid #3b1a1a;border-radius:999px;overflow:hidden;
 }
 .fill{
   height:100%;width:42%;border-radius:999px;
-  background:linear-gradient(90deg,#00ff88,#00e5ff);
+  background:linear-gradient(90deg,#891C1C,#F9C80E);
   animation:slide 1.15s ease-in-out infinite;
 }
-.hint{color:#00e5ff;font-size:11px;letter-spacing:1px;text-transform:uppercase}
+.hint{color:#F9C80E;font-size:11px;letter-spacing:1px;text-transform:uppercase}
 @keyframes slide{
   0%{transform:translateX(-110%)}
   100%{transform:translateX(260%)}
@@ -86,9 +86,11 @@ def _apply_custom_loader(target_dir: str, private_dir: str | None) -> None:
     with open(os.path.join(target_dir, "_loading_style.css"), "w", encoding="utf-8") as fh:
         fh.write(_CUSTOM_LOAD_CSS)
     if private_dir:
-        icon_src = os.path.join(private_dir, "static", "icons", "icon-512.png")
-        if os.path.isfile(icon_src):
-            shutil.copy2(icon_src, os.path.join(target_dir, "dinofetch-logo.png"))
+        for cand in ("icon-transparent.png", "icon-512.png"):
+            icon_src = os.path.join(private_dir, "static", "icons", cand)
+            if os.path.isfile(icon_src):
+                shutil.copy2(icon_src, os.path.join(target_dir, "dinofetch-logo.png"))
+                break
 
 
 def before_apk_build(toolchain) -> None:

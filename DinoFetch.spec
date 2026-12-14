@@ -6,6 +6,7 @@ import os
 # Native window: only the app icon travels with the exe.
 # templates/ + the rest of static/ are for the web build (phone / Android).
 datas = [
+    (os.path.join("static", "icons", "icon-transparent.png"), os.path.join("static", "icons")),
     (os.path.join("static", "icons", "icon-512.png"), os.path.join("static", "icons")),
 ]
 
@@ -62,6 +63,8 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    icon=os.path.join("static", "icons", "icon-512.png") if os.path.exists(
-        os.path.join("static", "icons", "icon-512.png")) else None,
+    icon=os.path.join("static", "icons", "icon.ico") if os.path.exists(
+        os.path.join("static", "icons", "icon.ico")) else (
+        os.path.join("static", "icons", "icon-512.png") if os.path.exists(
+            os.path.join("static", "icons", "icon-512.png")) else None),
 )

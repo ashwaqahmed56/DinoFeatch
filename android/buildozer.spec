@@ -13,7 +13,7 @@ package.domain = org.dinofetch
 source.dir = .
 
 # (str) File extensions to include — the web UI + icons + Python code
-source.include_exts = py,html,js,webmanifest,png,ico,css,json
+source.include_exts = py,html,js,webmanifest,png,ico,svg,css,json
 
 # (str) Application versioning (method 1)
 version = 2.0
@@ -24,7 +24,7 @@ android.numeric_version = 100
 # (str) App icon & dark presplash screen
 icon.filename = static/icons/icon-512.png
 presplash.filename = static/icons/presplash.png
-android.presplash_color = #04060c
+android.presplash_color = #0D0D0D
 
 # (list) Application requirements
 #   python3 + flask -> python-for-android picks the `webview` bootstrap.

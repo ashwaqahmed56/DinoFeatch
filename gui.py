@@ -49,16 +49,20 @@ def _enable_dpi_awareness():
 
 _enable_dpi_awareness()
 
-BG = "#04060c"
-PANEL = "#0a0f1a"
-PANEL2 = "#0f1729"
-LINE = "#22304d"
-GRN = "#00ff88"
-CYN = "#00e5ff"
-TXT = "#dbe6f5"
-DIM = "#8497b3"
-RED = "#ff5a7a"
-AMB = "#ffc043"
+BG = "#0D0D0D"
+PANEL = "#141414"
+PANEL2 = "#1b1313"
+WELL = "#070707"
+SAVE_BG = "#191111"
+CRIMSON = "#891C1C"
+CRIMSON_DARK = "#381212"
+LINE = "#4a1c1c"
+GRN = "#F9C80E"
+CYN = "#F9C80E"
+TXT = "#f2ede8"
+DIM = "#9d928c"
+RED = "#ff5a6a"
+AMB = "#ff9f1c"
 
 PLATFORMS = [
     ("auto", "AUTO"),
@@ -151,12 +155,14 @@ class DinoFetchApp:
         except Exception:
             pass
 
-        icon = resource_path("static", "icons", "icon-512.png")
-        if os.path.exists(icon):
-            try:
-                root.iconphoto(True, tk.PhotoImage(file=icon))
-            except Exception:
-                pass
+        for ico_name in ("icon-transparent.png", "icon-512.png"):
+            icon = resource_path("static", "icons", ico_name)
+            if os.path.exists(icon):
+                try:
+                    root.iconphoto(True, tk.PhotoImage(file=icon))
+                    break
+                except Exception:
+                    pass
 
         self._style()
         self._build()
@@ -188,7 +194,7 @@ class DinoFetchApp:
         self.root.option_add("*TCombobox*Listbox.background", PANEL)
         self.root.option_add("*TCombobox*Listbox.foreground", TXT)
         self.root.option_add("*TCombobox*Listbox.selectBackground", GRN)
-        self.root.option_add("*TCombobox*Listbox.selectForeground", "#04120a")
+        self.root.option_add("*TCombobox*Listbox.selectForeground", "#0D0D0D")
 
     def _panel(self, parent, **kw) -> tk.Frame:
         return tk.Frame(parent, bg=kw.pop("bg", PANEL), highlightbackground=LINE,
@@ -207,7 +213,7 @@ class DinoFetchApp:
         return tk.Button(parent, text=text, command=command, font=kw.pop("font", FONT_SM),
                          bg=kw.pop("bg", PANEL2), fg=kw.pop("fg", TXT),
                          activebackground=kw.pop("activebackground", GRN),
-                         activeforeground=kw.pop("activeforeground", "#04120a"),
+                         activeforeground=kw.pop("activeforeground", "#0D0D0D"),
                          relief="flat", bd=0, highlightthickness=1,
                          highlightbackground=kw.pop("highlightbackground", LINE),
                          highlightcolor=GRN, cursor="hand2",
@@ -266,7 +272,7 @@ class DinoFetchApp:
 
         self._label(body, "> paste_url", pady=(18, 6))
         self.url_var = tk.StringVar()
-        self.url = tk.Entry(body, textvariable=self.url_var, bg="#02040a", fg="#ffffff",
+        self.url = tk.Entry(body, textvariable=self.url_var, bg=WELL, fg="#ffffff",
                             insertbackground=GRN, relief="flat", bd=0,
                             highlightthickness=1, highlightbackground=LINE,
                             highlightcolor=GRN, font=FONT)
@@ -305,9 +311,10 @@ class DinoFetchApp:
         self.set_mode("video")
 
         self.go_btn = tk.Button(body, text="$ execute --download", command=self.start,
-                                font=("Consolas", 13, "bold"), bg=GRN, fg="#04120a",
-                                activebackground=CYN, activeforeground="#04120a",
-                                relief="flat", bd=0, cursor="hand2", pady=14)
+                                font=("Consolas", 13, "bold"), bg=CRIMSON, fg=GRN,
+                                activebackground="#b82828", activeforeground=GRN,
+                                relief="flat", bd=0, highlightthickness=1,
+                                highlightbackground=GRN, cursor="hand2", pady=14)
         self.go_btn.pack(fill="x", pady=(20, 0))
 
         # progress: bar on the left, percentage on the right
@@ -329,27 +336,27 @@ class DinoFetchApp:
         rbody = tk.Frame(right, bg=PANEL)
         rbody.pack(fill="both", expand=True, padx=20, pady=(0, 18))
 
-        self.log = tk.Text(rbody, height=5, width=48, bg="#02040a", fg=DIM, relief="flat", bd=0,
+        self.log = tk.Text(rbody, height=5, width=48, bg=WELL, fg=DIM, relief="flat", bd=0,
                            font=FONT_SM, wrap="word", state="disabled",
                            highlightthickness=1, highlightbackground=LINE,
                            padx=10, pady=8)
         self.log.pack(fill="both", expand=True)
 
         # where the files land — big, readable, one click away
-        save = tk.Frame(rbody, bg="#071018", highlightthickness=1,
+        save = tk.Frame(rbody, bg=SAVE_BG, highlightthickness=1,
                         highlightbackground=LINE)
         save.pack(fill="x", pady=(12, 0))
-        tk.Label(save, text="SAVED TO", bg="#071018", fg=CYN, font=FONT_SM,
+        tk.Label(save, text="SAVED TO", bg=SAVE_BG, fg=CYN, font=FONT_SM,
                  anchor="w").pack(fill="x", padx=16, pady=(12, 4))
-        self.path_label = tk.Label(save, text=BASE_DIR, bg="#071018", fg=TXT,
+        self.path_label = tk.Label(save, text=BASE_DIR, bg=SAVE_BG, fg=TXT,
                                    font=FONT, anchor="w", justify="left",
                                    wraplength=360)
         self.path_label.pack(fill="x", padx=16, pady=(0, 10))
-        btns = tk.Frame(save, bg="#071018")
+        btns = tk.Frame(save, bg=SAVE_BG)
         btns.pack(fill="x", padx=16, pady=(0, 12))
         self._button(btns, "[ open folder ]", self.open_library,
-                     bg="#0d2a1c", fg=GRN, highlightbackground=GRN,
-                     activebackground=GRN, activeforeground="#04120a",
+                     bg=CRIMSON_DARK, fg=GRN, highlightbackground=GRN,
+                     activebackground=GRN, activeforeground="#0D0D0D",
                      font=FONT_B).pack(side="left", fill="x", expand=True)
         self._button(btns, "[ copy path ]", self.copy_path,
                      font=FONT_SM).pack(side="left", fill="x", expand=True,
@@ -368,7 +375,7 @@ class DinoFetchApp:
         self.library = tk.Listbox(listbody, width=48, bg=PANEL2, fg=TXT, relief="flat", bd=0,
                                   font=FONT_SM, highlightthickness=1,
                                   highlightbackground=LINE, selectbackground=GRN,
-                                  selectforeground="#04120a", activestyle="none",
+                                  selectforeground="#0D0D0D", activestyle="none",
                                   borderwidth=0, highlightcolor=LINE)
         scroll = ttk.Scrollbar(listbody, orient="vertical", command=self.library.yview)
         self.library.configure(yscrollcommand=scroll.set)
@@ -383,7 +390,7 @@ class DinoFetchApp:
         right.bind("<Configure>", lambda e: self._rewrap_widget(self.path_label, e.width), add="+")
         self.root.after(60, lambda: self._resize_columns(_Evt(cols)))
 
-        tk.Label(wrap, text=f"{APP_NAME.lower()} v{VERSION}   //   ready",
+        tk.Label(wrap, text=f"{APP_NAME} v{VERSION}   ·   Developed by Ashwaq Ahmed",
                  bg=BG, fg=DIM, font=FONT_SM).pack(pady=(12, 0))
 
     def _resize_columns(self, event):
@@ -405,7 +412,7 @@ class DinoFetchApp:
         self.platform = key
         for name, btn in self.tgt_buttons.items():
             on = name == key
-            btn.configure(bg="#0d2a1c" if on else PANEL2,
+            btn.configure(bg=CRIMSON_DARK if on else PANEL2,
                           fg=GRN if on else DIM,
                           highlightbackground=GRN if on else LINE)
 
@@ -414,7 +421,7 @@ class DinoFetchApp:
         for name, btn in self.mode_buttons.items():
             on = name == mode
             btn.configure(bg=GRN if on else PANEL2,
-                          fg="#04120a" if on else DIM,
+                          fg="#0D0D0D" if on else DIM,
                           highlightbackground=GRN if on else LINE)
         if mode == "audio":
             self.qlbl.pack(fill="x", pady=(16, 6), before=self.auth_lbl)
@@ -545,7 +552,7 @@ class DinoFetchApp:
 
     def _finish(self, result):
         self.busy = False
-        self.go_btn.configure(state="normal", bg=GRN, fg="#04120a", cursor="hand2")
+        self.go_btn.configure(state="normal", bg=CRIMSON, fg=GRN, cursor="hand2")
         if not result.get("success"):
             full_error = result.get("error") or "error"
             self.set_status(f"[FAIL] {full_error[:140]}", RED)

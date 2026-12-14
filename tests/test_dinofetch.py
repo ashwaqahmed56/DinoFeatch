@@ -594,7 +594,9 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     html = (dist_dir / "webview_includes" / "_load.html").read_text(encoding="utf-8")
     css = (dist_dir / "src" / "main" / "assets" / "_loading_style.css").read_text(encoding="utf-8")
     assert "root@dinofetch:~$" in html
-    assert "#04060c" in css
+    assert "#0D0D0D" in css
+    assert "#891C1C" in css
+    assert "#F9C80E" in css
     assert (dist_dir / "webview_includes" / "dinofetch-logo.png").is_file()
 
 
@@ -1010,5 +1012,11 @@ def test_ui_footer_and_no_clutter():
     html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
     assert "Developed by Ashwaq Ahmed" in html
     assert "[2] DOWNLOADS" in html
+    assert "#891C1C" in html
+    assert "#0D0D0D" in html
+    assert "#F9C80E" in html
     assert "build #" not in html
     assert "notebox" not in html
+    assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.svg"))
+    assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.ico"))
+    assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon-transparent.png"))

@@ -1,8 +1,10 @@
 /* DinoFetch PWA service worker — network-first shell, never cache API/files */
-const CACHE = 'dinofetch-v6';
+const CACHE = 'dinofetch-v7';
 const SHELL = [
   '/',
   '/static/manifest.webmanifest',
+  '/static/icons/icon.svg',
+  '/static/icons/icon-transparent.png',
   '/static/icons/icon-192.png',
   '/static/icons/icon-512.png'
 ];
