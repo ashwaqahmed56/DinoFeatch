@@ -3,6 +3,7 @@ python-for-android hook to replace the default WebView loading screen
 (_load.html / _loading_style.css) with DinoFetch's dark terminal splash.
 """
 import os
+import re
 import shutil
 
 _CUSTOM_LOAD_HTML = """<!DOCTYPE html>
@@ -79,55 +80,161 @@ html,body{
 """
 
 
+def _patch_styles_xml(dist_dir: str) -> None:
+    """Replace KivySupportCutout translucent bars with solid Charcoal status & navigation bars."""
+    styles_path = os.path.join(dist_dir, "src", "main", "res", "values", "strings.xml")
+    if not os.path.isfile(styles_path):
+        return
+    src = open(styles_path, encoding="utf-8").read()
+    if 'name="dinofetch_bg"' in src:
+        return
+
+    replacement = (
+        '<color name="dinofetch_bg">#161618</color>\n'
+        '    <style name="KivySupportCutout" parent="@android:style/Theme.NoTitleBar">\n'
+        '        <item name="android:windowNoTitle">true</item>\n'
+        '        <item name="android:windowBackground">@color/dinofetch_bg</item>\n'
+        '        <item name="android:statusBarColor">@color/dinofetch_bg</item>\n'
+        '        <item name="android:navigationBarColor">@color/dinofetch_bg</item>\n'
+        '        <item name="android:windowDrawsSystemBarBackgrounds">true</item>\n'
+        '        <item name="android:windowTranslucentStatus">false</item>\n'
+        '        <item name="android:windowTranslucentNavigation">false</item>\n'
+        '        <item name="android:windowFullscreen">false</item>\n'
+        '        <item name="android:windowLightStatusBar">false</item>\n'
+        '        <item name="android:windowLightNavigationBar">false</item>\n'
+        '    </style>'
+    )
+    updated, count = re.subn(
+        r'<style\s+name="KivySupportCutout"[^>]*>.*?</style>',
+        replacement,
+        src,
+        count=1,
+        flags=re.S,
+    )
+    if count:
+        with open(styles_path, "w", encoding="utf-8") as fh:
+            fh.write(updated)
+
+
 def _patch_python_activity(dist_dir: str) -> None:
-    """Eliminate Android white flash between presplash, WebView init, and page navigation."""
+    """Eliminate Android white bars/flash and pad WebView cleanly inside system insets."""
     java_path = os.path.join(
         dist_dir, "src", "main", "java", "org", "kivy", "android", "PythonActivity.java"
     )
     if not os.path.isfile(java_path):
         return
     src = open(java_path, encoding="utf-8").read()
-    if "DINOFETCH_NO_WHITE_FLASH" in src:
+    if "DINOFETCH_SYSTEM_BARS_V2" in src:
         return
 
-    src = src.replace(
-        "        this.showLoadingScreen();\n",
+    window_setup = (
+        "        /* DINOFETCH_NO_WHITE_FLASH DINOFETCH_SYSTEM_BARS_V2 */\n"
+        "        android.view.Window dfWin = getWindow();\n"
+        "        dfWin.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
+        "        dfWin.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);\n"
+        "        dfWin.clearFlags(\n"
+        "            android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS\n"
+        "            | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION\n"
+        "            | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN\n"
+        "        );\n"
+        "        dfWin.setStatusBarColor(0xFF161618);\n"
+        "        dfWin.setNavigationBarColor(0xFF161618);\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 29) {\n"
+        "            dfWin.setNavigationBarContrastEnforced(false);\n"
+        "        }\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "            dfWin.setDecorFitsSystemWindows(true);\n"
+        "            android.view.WindowInsetsController dfWc = dfWin.getInsetsController();\n"
+        "            if (dfWc != null) {\n"
+        "                dfWc.setSystemBarsAppearance(0,\n"
+        "                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS\n"
+        "                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);\n"
+        "            }\n"
+        "        } else {\n"
+        "            dfWin.getDecorView().setSystemUiVisibility(0);\n"
+        "        }\n"
+        "        this.showLoadingScreen();\n"
+    )
+
+    prev_oncreate = (
         "        /* DINOFETCH_NO_WHITE_FLASH */\n"
         "        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
-        "        this.showLoadingScreen();\n",
-        1,
+        "        this.showLoadingScreen();\n"
     )
-    src = src.replace(
-        "            mWebView = new WebView(PythonActivity.mActivity);\n",
-        "            mWebView = new WebView(PythonActivity.mActivity);\n"
-        "            mWebView.setBackgroundColor(0xFF161618);\n",
-        1,
-    )
-    src = src.replace(
+    if prev_oncreate in src:
+        src = src.replace(prev_oncreate, window_setup, 1)
+    else:
+        src = src.replace("        this.showLoadingScreen();\n", window_setup, 1)
+
+    if "mWebView.setBackgroundColor(0xFF161618);" not in src:
+        src = src.replace(
+            "            mWebView = new WebView(PythonActivity.mActivity);\n",
+            "            mWebView = new WebView(PythonActivity.mActivity);\n"
+            "            mWebView.setBackgroundColor(0xFF161618);\n",
+            1,
+        )
+
+    old_finished = (
         "                        @Override\n"
         "                        public void onPageFinished(WebView view, String url) {\n"
         "                            CookieManager.getInstance().flush();\n"
-        "                        }",
-        "                        @Override\n"
-        "                        public void onPageFinished(WebView view, String url) {\n"
-        "                            CookieManager.getInstance().flush();\n"
-        "                            view.setBackgroundColor(0xFF161618);\n"
-        "                            if (url != null && (url.contains(\"_load.html\") || url.startsWith(\"http://127.0.0.1\"))) {\n"
-        "                                view.postDelayed(new Runnable() {\n"
-        "                                    @Override\n"
-        "                                    public void run() {\n"
-        "                                        PythonActivity.mActivity.removeLoadingScreen();\n"
-        "                                    }\n"
-        "                                }, 140);\n"
-        "                            }\n"
-        "                        }",
-        1,
+        "                        }"
     )
-    src = src.replace(
-        "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
+    if old_finished in src:
+        src = src.replace(
+            old_finished,
+            "                        @Override\n"
+            "                        public void onPageFinished(WebView view, String url) {\n"
+            "                            CookieManager.getInstance().flush();\n"
+            "                            view.setBackgroundColor(0xFF161618);\n"
+            "                            if (url != null && (url.contains(\"_load.html\") || url.startsWith(\"http://127.0.0.1\"))) {\n"
+            "                                view.postDelayed(new Runnable() {\n"
+            "                                    @Override\n"
+            "                                    public void run() {\n"
+            "                                        PythonActivity.mActivity.removeLoadingScreen();\n"
+            "                                    }\n"
+            "                                }, 140);\n"
+            "                            }\n"
+            "                        }",
+            1,
+        )
+
+    new_layout_block = (
+        "            mLayout = new android.widget.FrameLayout(PythonActivity.mActivity);\n"
+        "            mLayout.setBackgroundColor(0xFF161618);\n"
+        "            mLayout.setFitsSystemWindows(true);\n"
+        "            mLayout.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {\n"
+        "                @Override\n"
+        "                public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets insets) {\n"
+        "                    if (android.os.Build.VERSION.SDK_INT >= 30) {\n"
+        "                        android.graphics.Insets sys = insets.getInsets(\n"
+        "                            android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime()\n"
+        "                        );\n"
+        "                        v.setPadding(sys.left, sys.top, sys.right, sys.bottom);\n"
+        "                    } else {\n"
+        "                        v.setPadding(\n"
+        "                            insets.getSystemWindowInsetLeft(),\n"
+        "                            insets.getSystemWindowInsetTop(),\n"
+        "                            insets.getSystemWindowInsetRight(),\n"
+        "                            insets.getSystemWindowInsetBottom()\n"
+        "                        );\n"
+        "                    }\n"
+        "                    return insets;\n"
+        "                }\n"
+        "            });\n"
         "            mLayout.addView(mWebView);\n"
         "\n"
-        "            setContentView(mLayout);",
+        "            setContentView(mLayout);\n"
+        "            mLayout.requestApplyInsets();\n"
+        "            if (PythonActivity.mImageView != null) {\n"
+        "                if (PythonActivity.mImageView.getParent() != null) {\n"
+        "                    ((ViewGroup) PythonActivity.mImageView.getParent()).removeView(PythonActivity.mImageView);\n"
+        "                }\n"
+        "                mLayout.addView(PythonActivity.mImageView);\n"
+        "            }"
+    )
+
+    prev_layout = (
         "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
         "            mLayout.setBackgroundColor(0xFF161618);\n"
         "            mLayout.addView(mWebView);\n"
@@ -138,9 +245,19 @@ def _patch_python_activity(dist_dir: str) -> None:
         "                    ((ViewGroup) PythonActivity.mImageView.getParent()).removeView(PythonActivity.mImageView);\n"
         "                }\n"
         "                mLayout.addView(PythonActivity.mImageView);\n"
-        "            }",
-        1,
+        "            }"
     )
+    raw_layout = (
+        "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
+        "            mLayout.addView(mWebView);\n"
+        "\n"
+        "            setContentView(mLayout);"
+    )
+    if prev_layout in src:
+        src = src.replace(prev_layout, new_layout_block, 1)
+    elif raw_layout in src:
+        src = src.replace(raw_layout, new_layout_block, 1)
+
     with open(java_path, "w", encoding="utf-8") as fh:
         fh.write(src)
 
@@ -163,6 +280,7 @@ def _apply_custom_loader(target_dir: str, private_dir: str | None) -> None:
 def before_apk_build(toolchain) -> None:
     private_dir = getattr(getattr(toolchain, "args", None), "private", None)
     dist_dir = os.getcwd()
+    _patch_styles_xml(dist_dir)
     _patch_python_activity(dist_dir)
     _apply_custom_loader(os.path.join(dist_dir, "webview_includes"), private_dir)
 

@@ -578,6 +578,20 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     dist_dir = tmp_path / "dist"
     (dist_dir / "webview_includes").mkdir(parents=True)
     (dist_dir / "src" / "main" / "assets").mkdir(parents=True)
+    values_dir = dist_dir / "src" / "main" / "res" / "values"
+    values_dir.mkdir(parents=True)
+    strings_file = values_dir / "strings.xml"
+    strings_file.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources>\n'
+        '    <style name="KivySupportCutout" parent="@android:style/Theme">\n'
+        '        <item name="android:windowTranslucentStatus">true</item>\n'
+        '        <item name="android:windowTranslucentNavigation">true</item>\n'
+        '        <item name="android:windowFullscreen">true</item>\n'
+        '    </style>\n'
+        '</resources>\n',
+        encoding="utf-8",
+    )
     java_dir = dist_dir / "src" / "main" / "java" / "org" / "kivy" / "android"
     java_dir.mkdir(parents=True)
     java_file = java_dir / "PythonActivity.java"
@@ -620,14 +634,88 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     html = (dist_dir / "webview_includes" / "_load.html").read_text(encoding="utf-8")
     css = (dist_dir / "src" / "main" / "assets" / "_loading_style.css").read_text(encoding="utf-8")
     patched_java = java_file.read_text(encoding="utf-8")
+    patched_strings = strings_file.read_text(encoding="utf-8")
     assert "root@dinofetch:~$" in html
     assert "#161618" in css
     assert "#F59E0B" in css
     assert "#FFF3E6" in css
-    assert patched_java.count("DINOFETCH_NO_WHITE_FLASH") == 1
+    assert patched_strings.count('name="dinofetch_bg"') == 1
+    assert "#161618" in patched_strings
+    assert 'windowTranslucentNavigation">false<' in patched_strings
+    assert 'windowTranslucentStatus">false<' in patched_strings
+    assert 'windowFullscreen">false<' in patched_strings
+    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V2") == 1
+    assert "android.widget.FrameLayout(PythonActivity.mActivity)" in patched_java
+    assert "setNavigationBarColor(0xFF161618)" in patched_java
+    assert "setNavigationBarContrastEnforced(false)" in patched_java
+    assert "OnApplyWindowInsetsListener" in patched_java
     assert "mWebView.setBackgroundColor(0xFF161618)" in patched_java
     assert "removeLoadingScreen()" in patched_java
     assert (dist_dir / "webview_includes" / "dinofetch-logo.png").is_file()
+
+
+def test_p4a_hook_upgrades_cached_no_white_flash(tmp_path):
+    import p4a_hook
+
+    dist_dir = tmp_path / "dist_cached"
+    (dist_dir / "webview_includes").mkdir(parents=True)
+    (dist_dir / "src" / "main" / "assets").mkdir(parents=True)
+    values_dir = dist_dir / "src" / "main" / "res" / "values"
+    values_dir.mkdir(parents=True)
+    (values_dir / "strings.xml").write_text(
+        '<resources><style name="KivySupportCutout" parent="@android:style/Theme">'
+        '<item name="android:windowFullscreen">true</item></style></resources>\n',
+        encoding="utf-8",
+    )
+    java_dir = dist_dir / "src" / "main" / "java" / "org" / "kivy" / "android"
+    java_dir.mkdir(parents=True)
+    java_file = java_dir / "PythonActivity.java"
+    java_file.write_text(
+        "class PythonActivity {\n"
+        "    void onCreate() {\n"
+        "        // DINOFETCH_NO_WHITE_FLASH\n"
+        "        getWindow().getDecorView().setBackgroundColor(0xFF161618);\n"
+        "        this.showLoadingScreen();\n"
+        "    }\n"
+        "    void post() {\n"
+        "            // DINOFETCH_NO_WHITE_FLASH\n"
+        "            mWebView = new WebView(PythonActivity.mActivity);\n"
+        "            mWebView.setBackgroundColor(0xFF161618);\n"
+        "            mWebView.setWebViewClient(\n"
+        "                    new WebViewClient() {\n"
+        "                        @Override\n"
+        "                        public void onPageFinished(WebView view, String url) {\n"
+        "                            CookieManager.getInstance().flush();\n"
+        "                            removeLoadingScreen();\n"
+        "                        }\n"
+        "                    });\n"
+        "            mLayout = new AbsoluteLayout(PythonActivity.mActivity);\n"
+        "            mLayout.addView(mWebView);\n"
+        "\n"
+        "            setContentView(mLayout);\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    priv = tmp_path / "private"
+    (priv / "static" / "icons").mkdir(parents=True)
+    (priv / "static" / "icons" / "icon-512.png").write_bytes(b"png")
+
+    fake_tc = types.SimpleNamespace(args=types.SimpleNamespace(private=str(priv)))
+    old_cwd = os.getcwd()
+    try:
+        os.chdir(dist_dir)
+        p4a_hook.before_apk_build(fake_tc)
+        p4a_hook.before_apk_build(fake_tc)
+    finally:
+        os.chdir(old_cwd)
+
+    patched_java = java_file.read_text(encoding="utf-8")
+    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V2") == 1
+    assert "android.widget.FrameLayout(PythonActivity.mActivity)" in patched_java
+    assert "setNavigationBarColor(0xFF161618)" in patched_java
+    assert "setNavigationBarContrastEnforced(false)" in patched_java
+    assert "OnApplyWindowInsetsListener" in patched_java
 
 
 def test_merge_ffmpeg_runtime_deps(tmp_path):
