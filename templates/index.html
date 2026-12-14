@@ -806,21 +806,26 @@ const chkUpdateBtn=document.getElementById('chkUpdate');
 chkUpdateBtn.onclick=async()=>{
   const out=document.getElementById('updOut');
   chkUpdateBtn.disabled=true;
+  out.style.color='var(--dim)';
   out.textContent='Checking for updates...';
   try{
     const r=await fetch('/api/check-update');
     const d=await r.json();
     if(!r.ok||!d.ok){
+      out.style.color='var(--red)';
       out.textContent='Update check failed: '+(d.error||('HTTP '+r.status));
       chkUpdateBtn.disabled=false;
       return;
     }
     if(d.update_available===false){
-      out.textContent='Already up to date (v'+(d.local_version||d.version||'2.0')+').';
+      out.style.color='var(--grn)';
+      out.textContent=d.message||('Latest version — up to date (v'+(d.local_version||d.version||'2.0')+')');
+      addLog(out.textContent,'ok');
       chkUpdateBtn.disabled=false;
       return;
     }
 
+    out.style.color='var(--txt)';
     out.textContent='Update found ('+d.name+(d.size_mb?(', '+d.size_mb+' MB'):'')+') — starting download...';
     addLog('Update available: '+d.name+' — downloading...','ok');
 

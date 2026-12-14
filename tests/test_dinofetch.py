@@ -963,7 +963,18 @@ def test_check_update_ssl_and_download_install(tmp_path):
          mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_same)):
         r = client.get("/api/check-update")
         assert r.status_code == 200
+        d_same = r.get_json()
+        assert d_same["update_available"] is False
+        assert "Latest version" in d_same["message"]
+        assert "up to date" in d_same["message"]
+
+    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0", "version_code": 0}), \
+         mock.patch("app.is_android", return_value=False), \
+         mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_newer)):
+        r = client.get("/api/check-update")
+        assert r.status_code == 200
         assert r.get_json()["update_available"] is False
+        assert "Latest version" in r.get_json()["message"]
 
     bad = client.post("/api/update/download", json={"download_url": "https://evil.example.com/bad.apk"})
     assert bad.status_code == 400

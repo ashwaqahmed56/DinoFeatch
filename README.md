@@ -9,7 +9,7 @@ Developed by **Ashwaq Ahmed**.
 
 ## 📦 Releases — What to Download (and What Gets Uploaded)
 
-Go to the [**Releases (`v2.0`) page**](https://github.com/ashwaqahmed56/DinoFeatch/releases/tag/v2.0):
+Go to the [**Latest Releases page**](https://github.com/ashwaqahmed56/DinoFeatch/releases/latest):
 
 | File on Release `v2.0` | Who needs it | What to do |
 | --- | --- | --- |

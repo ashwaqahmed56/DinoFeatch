@@ -43,10 +43,10 @@ PREFERRED_PORT = 5000
 MAX_FINISHED_JOBS = 100
 MAX_JOB_LOGS = 300
 ALLOWED_DESKTOP_BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "vivaldi")
-GITHUB_RELEASE_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/tag/v2.0"
-GITHUB_VERSION_JSON_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/apk-version.json"
-GITHUB_APK_FALLBACK_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/DinoFetch-Android-arm64.apk"
-GITHUB_RELEASE_API = "https://api.github.com/repos/ashwaqahmed56/DinoFeatch/releases/tags/v2.0"
+GITHUB_RELEASE_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/latest"
+GITHUB_VERSION_JSON_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/latest/download/apk-version.json"
+GITHUB_APK_FALLBACK_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/latest/download/DinoFetch-Android-arm64.apk"
+GITHUB_RELEASE_API = "https://api.github.com/repos/ashwaqahmed56/DinoFeatch/releases/latest"
 
 
 def _find_web_root() -> str:
@@ -247,6 +247,15 @@ def _parse_int(val, default: int = 0) -> int:
         return default
 
 
+def _version_tuple(raw) -> tuple[int, ...]:
+    parts = []
+    for chunk in str(raw or "").lstrip("v").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+    return tuple(parts) or (0,)
+
+
 def _is_trusted_github_url(url: str) -> bool:
     try:
         parsed = urllib.parse.urlsplit(str(url or "").strip())
@@ -260,7 +269,7 @@ def _is_trusted_github_url(url: str) -> bool:
 
 def _fetch_remote_release_info() -> dict:
     ctx = _ssl_context()
-    headers = {"Accept": "application/json", "User-Agent": "DinoFetch/2.0"}
+    headers = {"Accept": "application/json", "Cache-Control": "no-cache", "User-Agent": "DinoFetch/2.0"}
     try:
         req = urllib.request.Request(GITHUB_VERSION_JSON_URL, headers=headers)
         with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
@@ -319,15 +328,28 @@ def api_info():
 def api_check_update():
     try:
         info = _fetch_remote_release_info()
+        local_ver = str(BUILD_INFO.get("version") or VERSION)
+        remote_ver = str(info.get("version") or VERSION)
         local_code = _parse_int(BUILD_INFO.get("version_code"), 0)
         remote_code = _parse_int(info.get("remote_code"), 0)
-        update_available = (remote_code > local_code) if remote_code > 0 else True
+        if local_code > 0 and remote_code > 0:
+            update_available = (remote_code > local_code) or (_version_tuple(remote_ver) > _version_tuple(local_ver))
+        elif is_android() and local_code == 0 and remote_code > 0:
+            update_available = True
+        else:
+            update_available = _version_tuple(remote_ver) > _version_tuple(local_ver)
+        msg = (
+            f"Update available: v{remote_ver}"
+            if update_available
+            else f"Latest version — up to date (v{local_ver})"
+        )
         return jsonify({
             "ok": True,
             **info,
-            "local_version": BUILD_INFO.get("version") or VERSION,
+            "local_version": local_ver,
             "local_code": local_code,
             "update_available": update_available,
+            "message": msg,
         })
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 502
