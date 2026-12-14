@@ -105,10 +105,58 @@ jobs:
           restore-keys: |
             buildozer-arm64-v4-
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/buildozer.spec') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Configure Gradle Maven mirror & throttling
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2"
+          def patchRepos = { repos ->
+              if (repos == null) return
+              repos.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url?.toString() ?: ""
+                      if (u.startsWith("https://repo.maven.apache.org") ||
+                          u.startsWith("http://repo.maven.apache.org") ||
+                          u.startsWith("https://repo1.maven.org") ||
+                          u.startsWith("http://repo1.maven.org")) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              patchRepos(settings.pluginManagement?.repositories)
+              patchRepos(settings.dependencyResolutionManagement?.repositories)
+          }
+
+          gradle.allprojects {
+              patchRepos(buildscript.repositories)
+              patchRepos(repositories)
+          }
+          EOF
+          cat <<'EOF' > ~/.gradle/gradle.properties
+          org.gradle.workers.max=2
+          systemProp.org.gradle.internal.http.connectionTimeout=60000
+          systemProp.org.gradle.internal.http.socketTimeout=60000
+          EOF
+
       - name: Build Android Debug APK
         working-directory: build/android
         run: |
-          buildozer -v android debug
+          buildozer -v android debug || (echo "Retrying APK build after 15s..." && sleep 15 && buildozer -v android debug)
 
       - name: Collect APK & version metadata
         run: |
