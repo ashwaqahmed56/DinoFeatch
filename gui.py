@@ -70,6 +70,14 @@ PLATFORMS = [
     ("instagram", "INSTAGRAM"),
     ("facebook", "FACEBOOK"),
 ]
+VIDEO_QUALITIES = [
+    ("best", "Highest available  //  4K / Max"),
+    ("2160", "2160p  //  4K UHD"),
+    ("1440", "1440p  //  2K QHD"),
+    ("1080", "1080p  //  Full HD"),
+    ("720", "720p  //  HD"),
+    ("480", "480p  //  small"),
+]
 QUALITIES = [
     ("128", "128 kbps  //  small"),
     ("192", "192 kbps  //  recommended"),
@@ -142,6 +150,8 @@ class DinoFetchApp:
         self.busy = False
         self.platform = "auto"
         self.mode = "video"
+        self._video_q_idx = 0
+        self._audio_q_idx = 1
         self._pct = 0.0
         self._lib_items: list[tuple[str, str | None]] = []
 
@@ -289,10 +299,10 @@ class DinoFetchApp:
                      padx=(0 if key == "video" else 8, 0))
             self.mode_buttons[key] = btn
 
-        self.qlbl = self._label(body, "> bitrate", pady=(18, 6))
-        self.quality = ttk.Combobox(body, values=[label for _, label in QUALITIES],
+        self.qlbl = self._label(body, "> video_quality", pady=(18, 6))
+        self.quality = ttk.Combobox(body, values=[label for _, label in VIDEO_QUALITIES],
                                     state="readonly", font=FONT, height=8)
-        self.quality.current(1)
+        self.quality.current(0)
         self.quality.pack(fill="x", padx=2, pady=(0, 2))
 
         self.auth_lbl = self._label(body, "> auth / cookies", pady=(14, 6))
@@ -417,18 +427,25 @@ class DinoFetchApp:
                           highlightbackground=GRN if on else LINE)
 
     def set_mode(self, mode: str):
+        prev_mode = getattr(self, "mode", mode)
+        if prev_mode == "video" and self.quality.current() >= 0:
+            self._video_q_idx = self.quality.current()
+        elif prev_mode == "audio" and self.quality.current() >= 0:
+            self._audio_q_idx = self.quality.current()
         self.mode = mode
         for name, btn in self.mode_buttons.items():
             on = name == mode
             btn.configure(bg=GRN if on else PANEL2,
                           fg="#161618" if on else DIM,
                           highlightbackground=GRN if on else LINE)
-        if mode == "audio":
-            self.qlbl.pack(fill="x", pady=(16, 6), before=self.auth_lbl)
-            self.quality.pack(fill="x", padx=2, pady=(0, 2), before=self.auth_lbl)
+        if mode == "video":
+            self.qlbl.configure(text="> video_quality")
+            self.quality.configure(values=[label for _, label in VIDEO_QUALITIES])
+            self.quality.current(min(self._video_q_idx, len(VIDEO_QUALITIES) - 1))
         else:
-            self.qlbl.pack_forget()
-            self.quality.pack_forget()
+            self.qlbl.configure(text="> bitrate")
+            self.quality.configure(values=[label for _, label in QUALITIES])
+            self.quality.current(min(self._audio_q_idx, len(QUALITIES) - 1))
 
     # ---------- actions ----------
     def start(self):
@@ -447,7 +464,8 @@ class DinoFetchApp:
             self.write(f"> auto-detected target: {target_desc}")
         elif detected != "unknown" and detected != platform:
             self.write(f"> url looks like {detected}, using {platform}")
-        quality = QUALITIES[self.quality.current()][0] if self.mode == "audio" else "192"
+        q_idx = max(0, self.quality.current())
+        quality = VIDEO_QUALITIES[q_idx][0] if self.mode == "video" else QUALITIES[q_idx][0]
         browser = BROWSERS[self.browser_box.current()][0]
 
         self.busy = True

@@ -1213,8 +1213,62 @@ def test_ui_footer_and_no_clutter():
     assert "#161618" in html
     assert "#F59E0B" in html
     assert "#FFF3E6" in html
+    assert "Highest available (4K / Max)" in html
+    assert "2160p // 4K UHD" in html
     assert "build #" not in html
     assert "notebox" not in html
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.svg"))
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.ico"))
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon-transparent.png"))
+
+
+def test_video_quality_selection_and_highest_default(tmp_path):
+    assert media_downloader.normalize_quality("video", None) == "best"
+    assert media_downloader.normalize_quality("video", "192") == "best"
+    assert media_downloader.normalize_quality("video", "2160") == "2160"
+    assert media_downloader.normalize_quality("video", "720") == "720"
+    assert media_downloader.normalize_quality("audio", "best") == "320"
+    assert media_downloader.normalize_quality("audio", "128") == "128"
+
+    captured_formats = []
+
+    class FakeFormatYDL:
+        def __init__(self, opts):
+            captured_formats.append(opts["format"])
+            self.params = dict(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {"id": "hq1", "title": "HQ Test"}
+
+        def process_ie_result(self, info, download=True):
+            out = self.params["outtmpl"]["default"].replace("%(ext)s", "mp4")
+            with open(out, "wb") as fh:
+                fh.write(b"hq-video")
+
+    with mock.patch("media_downloader.FFMPEG_EXE", "/usr/bin/ffmpeg"), \
+         mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeFormatYDL):
+        r_best = media_downloader.download("https://youtu.be/hq1", mode="video", output_base=str(tmp_path), quiet=True)
+        r_4k = media_downloader.download("https://youtu.be/hq1", mode="video", quality="2160", output_base=str(tmp_path), quiet=True)
+        r_720 = media_downloader.download("https://youtu.be/hq1", mode="video", quality="720", output_base=str(tmp_path), quiet=True)
+
+    assert r_best["success"] and r_4k["success"] and r_720["success"]
+    assert captured_formats == [
+        "bv*+ba/b",
+        "bv*[height<=2160]+ba/b[height<=2160]/b",
+        "bv*[height<=720]+ba/b[height<=720]/b",
+    ]
+
+    with mock.patch("app.download", return_value={"success": True, "files": ["v.mp4"]}) as m_dl:
+        client = flask_module.app.test_client()
+        resp = client.post("/api/download", json={"url": "https://youtu.be/hq1", "mode": "video", "quality": "1440"})
+        assert resp.status_code == 200
+        deadline = time.time() + 5.0
+        while time.time() < deadline and not m_dl.called:
+            time.sleep(0.02)
+        assert m_dl.call_args.kwargs["quality"] == "1440"

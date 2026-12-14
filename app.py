@@ -33,6 +33,7 @@ from media_downloader import (
     inspect_playlist,
     is_android,
     list_downloads,
+    normalize_quality,
     remove_download_item,
     save_cookies_text,
 )
@@ -564,7 +565,9 @@ def api_download():
     url = str(data.get("url") or "").strip()
     platform = str(data.get("platform") or "auto").strip().lower()
     mode = str(data.get("mode") or "video").strip().lower()
-    quality = str(data.get("quality") or "192").strip()
+    if mode not in ("audio", "video"):
+        mode = "video"
+    quality = normalize_quality(mode, data.get("quality"))
     playlist_title = str(data.get("playlist_title") or "playlist").strip()
     browser = _resolve_desktop_browser(data.get("browser"))
 
@@ -577,10 +580,6 @@ def api_download():
         platform = detect_platform(sample_url)
         if platform == "unknown":
             platform = "youtube"
-    if mode not in ("audio", "video"):
-        mode = "video"
-    if quality not in ("128", "192", "256", "320", "best"):
-        quality = "192"
 
     start = end = None
     for key in ("start", "end"):

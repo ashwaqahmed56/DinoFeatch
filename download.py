@@ -69,8 +69,16 @@ def interactive():
         ("audio", "Audio (MP3)"),
     ], default="video" if auto in ("instagram", "facebook") else "audio")
 
-    quality = "192"
-    if mode == "audio":
+    if mode == "video":
+        quality = ask_choice("Video quality:", [
+            ("best", "Highest available (4K / Max)"),
+            ("2160", "2160p (4K UHD)"),
+            ("1440", "1440p (2K QHD)"),
+            ("1080", "1080p (Full HD)"),
+            ("720", "720p (HD)"),
+            ("480", "480p (small)"),
+        ], default="best")
+    else:
         quality = ask_choice("Audio quality:", [
             ("128", "128 kbps (small)"),
             ("192", "192 kbps (recommended)"),
@@ -123,8 +131,8 @@ def main():
     ap.add_argument("--platform", "-p", default="auto",
                     choices=["auto", "youtube", "instagram", "facebook"])
     ap.add_argument("--mode", "-m", default="audio", choices=["audio", "video"])
-    ap.add_argument("--quality", "-q", default="192",
-                    choices=["128", "192", "256", "320", "best"])
+    ap.add_argument("--quality", "-q", default=None,
+                    choices=["best", "2160", "1440", "1080", "720", "480", "128", "192", "256", "320"])
     ap.add_argument("--output", "-o", default=None, help="Base output dir (default: downloads/)")
     ap.add_argument("--start", type=int, default=None)
     ap.add_argument("--end", type=int, default=None)

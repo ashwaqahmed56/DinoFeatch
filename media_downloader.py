@@ -35,8 +35,30 @@ except ImportError:
     raise
 
 MEDIA_EXTS = (".mp3", ".mp4", ".m4a", ".webm", ".zip")
+AUDIO_QUALITIES = ("128", "192", "256", "320")
+VIDEO_QUALITIES = ("best", "2160", "1440", "1080", "720", "480")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 ANDROID_DIAGNOSTICS: list[str] = []
+
+
+def normalize_quality(mode: str, quality: str | None) -> str:
+    """Resolve user quality choice cleanly for video (default 'best') or audio (default '192')."""
+    q = str(quality or "").strip().lower()
+    if (mode or "").strip().lower() == "video":
+        return q if q in VIDEO_QUALITIES else "best"
+    if q == "best":
+        return "320"
+    return q if q in AUDIO_QUALITIES else "192"
+
+
+def _video_format_selector(quality: str, has_ffmpeg: bool) -> str:
+    """Return a yt-dlp format selector matching the requested max video height or highest available."""
+    q = normalize_quality("video", quality)
+    if q == "best":
+        return "bv*+ba/b" if has_ffmpeg else "best[ext=mp4]/best"
+    if has_ffmpeg:
+        return f"bv*[height<={q}]+ba/b[height<={q}]/b"
+    return f"best[ext=mp4][height<={q}]/best[height<={q}]/best[ext=mp4]/best"
 
 
 def is_android() -> bool:
@@ -840,15 +862,24 @@ def _run_ytdlp_download(
     reported_files: set[str] = set()
     logger = _CaptureLogger(quiet=quiet, log_callback=log_callback)
 
+    norm_quality = normalize_quality(mode, quality)
+    q_label = (
+        "max"
+        if (mode == "video" and norm_quality == "best")
+        else (f"{norm_quality}p" if mode == "video" else f"{norm_quality}kbps")
+    )
     auth_desc = f"browser:{cookies_from_browser}" if cookies_from_browser else ("cookies.txt" if cookies else "none")
-    log(f"Target={platform} | Mode={mode} | FFmpeg={'yes' if FFMPEG_EXE else 'no (fallback)'} | Auth={auth_desc}")
+    log(
+        f"Target={platform} | Mode={mode} | Quality={q_label} | "
+        f"FFmpeg={'yes' if FFMPEG_EXE else 'no (fallback)'} | Auth={auth_desc}"
+    )
 
     if mode == "audio":
         outtmpl = os.path.join(folder, "%(playlist_index)03d - %(title)s.%(ext)s")
         if FFMPEG_EXE:
             postprocessors = [
                 {"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
-                 "preferredquality": str(quality)},
+                 "preferredquality": norm_quality},
                 {"key": "FFmpegMetadata", "add_chapters": True, "add_metadata": True},
                 {"key": "FFmpegThumbnailsConvertor", "format": "jpg"},
                 {"key": "EmbedThumbnail"},
@@ -866,10 +897,9 @@ def _run_ytdlp_download(
             postprocessors = [
                 {"key": "FFmpegMetadata", "add_chapters": True, "add_metadata": True},
             ]
-            ydl_format = "bv*[height<=1080]+ba/b[height<=1080]/b"
         else:
             postprocessors = []
-            ydl_format = "best[ext=mp4][height<=1080]/best[ext=mp4]/best"
+        ydl_format = _video_format_selector(norm_quality, bool(FFMPEG_EXE))
         post_args = {}
         write_thumb = False
 
@@ -994,7 +1024,7 @@ def _run_ytdlp_download(
 
 
 def download(url: str, platform: str | None = None, mode: str = "audio",
-             quality: str = "192", output_base: str | None = None,
+             quality: str | None = None, output_base: str | None = None,
              start: int | None = None, end: int | None = None,
              cookies: str | None = None, cookies_from_browser: str | None = None,
              progress_callback=None, log_callback=None,
@@ -1036,8 +1066,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
                 "folder": folder,
             }
 
-    if str(quality).lower() == "best":
-        quality = "320"
+    quality = normalize_quality(mode, quality)
 
     fallback_cookie = None if cookies_disabled else (cookies or get_active_cookies_path())
     fallback_browser = None if cookies_disabled else cookies_from_browser
@@ -1070,7 +1099,7 @@ def download_batch_zip(
     playlist_title: str = "playlist",
     platform: str = "auto",
     mode: str = "video",
-    quality: str = "192",
+    quality: str | None = None,
     output_base: str | None = None,
     cookies: str | None = None,
     cookies_from_browser: str | None = None,

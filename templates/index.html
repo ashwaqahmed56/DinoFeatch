@@ -187,12 +187,14 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
         <button id="bVideo" class="on" type="button">--mode=video</button>
         <button id="bAudio" type="button">--mode=audio</button>
       </div>
-      <span class="lbl" id="qlbl">bitrate</span>
+      <span class="lbl" id="qlbl">video_quality</span>
       <select id="quality" class="in" style="margin-top:8px">
-        <option value="192" selected>192 kbps // recommended</option>
-        <option value="128">128 kbps // small</option>
-        <option value="256">256 kbps</option>
-        <option value="320">320 kbps // max</option>
+        <option value="best" selected>Highest available (4K / Max)</option>
+        <option value="2160">2160p // 4K UHD</option>
+        <option value="1440">1440p // 2K QHD</option>
+        <option value="1080">1080p // Full HD</option>
+        <option value="720">720p // HD</option>
+        <option value="480">480p // Small</option>
       </select>
       <button class="exec" id="go" type="button">$ execute --download</button>
       <div class="term" id="term"><div class="pline" id="tline">awaiting input_</div><div class="pbar" id="tbar"></div></div>
@@ -269,6 +271,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
 <script>
 let platform='auto', mode='video', isAndroid=false, pollTimer=null, logOffset=0;
 let playlistItems=[], playlistTitle='playlist';
+let videoQuality='best', audioQuality='192';
 
 document.querySelectorAll('.tgt').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tgt').forEach(x=>x.classList.remove('on'));
@@ -277,10 +280,43 @@ document.querySelectorAll('.tgt').forEach(t=>t.onclick=()=>{
 
 const bV=document.getElementById('bVideo'), bA=document.getElementById('bAudio'),
       q=document.getElementById('quality'), qlbl=document.getElementById('qlbl');
+const VIDEO_QUALITIES=[
+  ['best','Highest available (4K / Max)'],
+  ['2160','2160p // 4K UHD'],
+  ['1440','1440p // 2K QHD'],
+  ['1080','1080p // Full HD'],
+  ['720','720p // HD'],
+  ['480','480p // Small']
+];
+const AUDIO_QUALITIES=[
+  ['192','192 kbps // recommended'],
+  ['128','128 kbps // small'],
+  ['256','256 kbps'],
+  ['320','320 kbps // best']
+];
+function populateQualityOptions(m){
+  const list=m==='video'?VIDEO_QUALITIES:AUDIO_QUALITIES;
+  const saved=m==='video'?videoQuality:audioQuality;
+  q.textContent='';
+  list.forEach(([val,label])=>{
+    const opt=document.createElement('option');
+    opt.value=val;
+    opt.textContent=label;
+    if(val===saved)opt.selected=true;
+    q.appendChild(opt);
+  });
+  q.value=list.some(([v])=>v===saved)?saved:list[0][0];
+}
+q.onchange=()=>{
+  if(mode==='video')videoQuality=q.value;
+  else audioQuality=q.value;
+};
 function setMode(m){
   mode=m;
   bV.classList.toggle('on',m==='video'); bA.classList.toggle('on',m==='audio');
-  const audio=m==='audio'; q.style.display=audio?'block':'none'; qlbl.style.display=audio?'block':'none';
+  qlbl.textContent=m==='video'?'video_quality':'bitrate';
+  q.style.display='block'; qlbl.style.display='block';
+  populateQualityOptions(m);
 }
 bV.onclick=()=>setMode('video'); bA.onclick=()=>setMode('audio'); setMode('video');
 
