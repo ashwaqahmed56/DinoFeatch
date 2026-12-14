@@ -1,7 +1,29 @@
 # 🦖 DinoFetch v2.0
 
-Download **YouTube / Instagram / Facebook** as **Video (MP4)** or **Audio (MP3)**.
-Runs as a Windows `.exe`, a web/PWA server, CLI, or a standalone Android `.apk`.
+Download **YouTube / Instagram / Facebook** playlists or single links as **Video (MP4)** or **Audio (MP3)**.
+Runs as an Android app (`.apk`), Windows desktop app (`.exe`), web/PWA server, or CLI.
+
+Developed by **Ashwaq Ahmed**.
+
+---
+
+## 📦 Releases — What to Download (and What Gets Uploaded)
+
+Go to the [**Releases (`v2.0`) page**](https://github.com/ashwaqahmed56/DinoFeatch/releases/tag/v2.0):
+
+| File on Release `v2.0` | Who needs it | What to do |
+| --- | --- | --- |
+| **`DinoFetch-Android-arm64.apk`** | **Android phones** (`arm64`) | **Download & tap to install** on your phone. For later updates, just tap **`[check for updates]`** inside the app footer. |
+| **`DinoFetch.exe`** | **Windows PCs** | **Download & double-click** to open the desktop app (`downloads\` folder is created next to it). |
+| `apk-version.json` | *Auto-updater only* | **Do not download** — the Android app reads this file automatically when checking for updates. |
+| `Source code (zip)` / `(tar.gz)` | *Developers only* | **Do not download** unless you want to run or edit the Python code directly. |
+
+### How new releases are added (automated)
+- You do **not** need to upload APK/EXE files to Releases by hand.
+- Every `git push` to `main` runs [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml), which automatically builds **`DinoFetch.exe`**, **`DinoFetch-Android-arm64.apk`**, and **`apk-version.json`** and overwrites them on Release `v2.0`.
+- **Upgrading an old phone install:** Builds from commit `41e86c8` onward share [android/debug.keystore](android/debug.keystore), so updates install in-place without uninstalling. If you still have an older build from before that commit and Android says *"package conflicts with an existing package"*, uninstall DinoFetch once (Settings → Apps → DinoFetch → Uninstall) and install the latest `DinoFetch-Android-arm64.apk` from Releases.
+
+---
 
 ```
 downloads/
@@ -10,17 +32,15 @@ downloads/
   facebook/     <- Facebook reels
 ```
 
-## 🤖 Android APK (GitHub Actions or WSL2)
+## 🤖 Android APK Features & Local Build (WSL2)
 
-Push this repository to GitHub and the workflow in [android-apk.yml](.github/workflows/android-apk.yml) automatically builds:
-- `DinoFetch-Android-arm64.apk` (on `ubuntu-latest`, bundled with `yt-dlp`, `yt-dlp-ejs`, `ffmpeg`, and `QuickJS`)
-- `DinoFetch.exe` (on `windows-latest`)
-
-Both are attached to workflow artifacts and GitHub Release `v2.0`.
+GitHub Actions (`ubuntu-24.04`) builds `DinoFetch-Android-arm64.apk` automatically with `yt-dlp`, `yt-dlp-ejs`, `ffmpeg`, `QuickJS`, and an Android foreground download service.
 
 On Android:
-- Downloads automatically export to your phone's public **`Download/DinoFetch/<platform>/`** folder via `MediaStore.Downloads` (Android 10+) or `Environment.DIRECTORY_DOWNLOADS` (Android 7–9).
-- Use the **SAVE** button in the Local Storage list to re-export any saved file to `Download/DinoFetch/`.
+- Downloads save directly into **`Download/DinoFetch/<platform>/`** via `MediaStore.Downloads` (Android 10+) or `Environment.DIRECTORY_DOWNLOADS` (Android 7–9), without keeping duplicate copies inside private app storage.
+- Use **`OPEN`** in **`[2] DOWNLOADS`** to open any saved video/audio/ZIP directly (`RETRY` only appears if an export failed).
+- Playlists continue downloading in the background even when switching apps.
+- Tap **`[check for updates]`** in the footer to auto-download newer APK releases inside the app and launch Android's installer.
 
 ### Building the APK locally with WSL2 (Ubuntu)
 
@@ -112,11 +132,15 @@ media_downloader.py         yt-dlp core: platform detection, formats, output fol
 download.py                 terminal front-end
 templates/index.html        web UI (phone / Android)
 static/                     PWA manifest, service worker, icons
-android/main.py             Android WebView entry point
-android/android_storage.py  Android MediaStore public Downloads exporter
+android/main.py             Android launcher (permissions, foreground service + picker bridge)
+android/service_engine.py   Android DataSync foreground service running the Flask server
+android/android_storage.py  Android MediaStore Downloads exporter, wakelock, file open & APK installer
+android/p4a_hook.py         Custom dark boot screen + eliminates Android WebView white flash
+android/patch_buildozer.py  Filters preview SDK build-tools RC versions during CI builds
 android/buildozer.spec      Buildozer / python-for-android configuration
-android/prepare_android.py  stages app + arm64 ffmpeg/QuickJS into build/android
-android/build_apk.sh        one-command WSL2 / Linux APK build script
+android/debug.keystore      Persistent debug signing keystore for seamless in-place APK updates
+android/prepare_android.py  Stages app + arm64 ffmpeg/QuickJS into build/android
+android/build_apk.sh        One-command WSL2 / Linux APK build script
 .github/workflows/          GitHub Actions Windows EXE + Android APK automation
 DinoFetch.spec              PyInstaller build recipe
 build_exe.bat               one-click exe build
