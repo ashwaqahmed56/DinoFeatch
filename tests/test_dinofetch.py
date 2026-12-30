@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import types
 from unittest import mock
@@ -835,7 +834,10 @@ def test_gui_open_item_tracking(tmp_path):
         ):
             app = gui.DinoFetchApp(root)
             app.set_mode("audio")
+            app.set_mode("photo")
+            assert app.qlbl.cget("text") == "> photo_quality"
             app.set_mode("video")
+            assert app.qlbl.cget("text") == "> video_quality"
             idx = next(i for i, (_p, n) in enumerate(app._lib_items) if n == "reel_test.mp4")
             app.library.selection_clear(0, "end")
             app.library.selection_set(idx)
@@ -1272,3 +1274,161 @@ def test_video_quality_selection_and_highest_default(tmp_path):
         while time.time() < deadline and not m_dl.called:
             time.sleep(0.02)
         assert m_dl.call_args.kwargs["quality"] == "1440"
+
+
+def test_photo_carousel_and_auto_fallback(tmp_path):
+    html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
+    assert "--photo" in html
+    assert "PHOTO_QUALITIES" in html
+    assert android_storage._MIME_TYPES[".jpg"] == "image/jpeg"
+    assert android_storage._MIME_TYPES[".webp"] == "image/webp"
+
+    class FakeImgResp:
+        def __init__(self, body: bytes, ctype: str = "image/jpeg", final_url: str = ""):
+            self._stream = io.BytesIO(body)
+            self.headers = {"Content-Type": ctype}
+            self._url = final_url
+
+        def read(self, n=-1):
+            return self._stream.read(n)
+
+        def geturl(self):
+            return self._url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeOpener:
+        def __init__(self, table):
+            self.table = table
+
+        def open(self, req, timeout=25):
+            u = req.full_url if hasattr(req, "full_url") else str(req)
+            body, ctype = self.table[u]
+            return FakeImgResp(body, ctype=ctype, final_url=u)
+
+    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"0" * 64
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"1" * 64
+    webp_bytes = b"RIFF\x20\x00\x00\x00WEBPVP8 " + b"2" * 64
+
+    # 1) Instagram carousel extracted via yt-dlp ignores low-res thumbs & picks max resolution
+    class FakeCarouselYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "_type": "playlist",
+                "title": "Summer Trip Carousel",
+                "http_headers": {"Referer": "https://www.instagram.com/"},
+                "entries": [
+                    {
+                        "id": "s1",
+                        "formats": [],
+                        "thumbnails": [
+                            {"url": "https://cdn.example.com/s1_small.jpg", "width": 150, "height": 150},
+                            {"url": "https://cdn.example.com/s1_full.jpg", "width": 1080, "height": 1350},
+                        ],
+                    },
+                    {
+                        "id": "s2",
+                        "formats": [],
+                        "thumbnails": [
+                            {"url": "https://cdn.example.com/s2_full.png", "width": 1080, "height": 1080},
+                        ],
+                    },
+                    {
+                        "id": "s3_bad_html",
+                        "formats": [],
+                        "thumbnails": [
+                            {"url": "https://cdn.example.com/login.jpg", "width": 1080, "height": 1080},
+                        ],
+                    },
+                ],
+            }
+
+    fake_table = {
+        "https://cdn.example.com/s1_full.jpg": (jpeg_bytes, "image/jpeg"),
+        "https://cdn.example.com/s2_full.png": (png_bytes, "image/png"),
+        "https://cdn.example.com/login.jpg": (b"<!DOCTYPE html><html>login</html>", "text/html"),
+    }
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeCarouselYDL), \
+         mock.patch("media_downloader._build_http_opener", return_value=FakeOpener(fake_table)):
+        res = media_downloader.download(
+            "https://www.instagram.com/p/Cabc123/",
+            mode="photo",
+            output_base=str(tmp_path),
+            quiet=True,
+        )
+    assert res["success"] is True
+    assert res["photo_count"] == 2
+    basenames = [os.path.basename(f) for f in res["files"]]
+    assert basenames == [
+        "Summer Trip Carousel (01).jpg",
+        "Summer Trip Carousel (02).png",
+    ]
+
+    # 2) Mixed / photo-only URL pasted in video mode auto-falls back when no video exists
+    class FakeNoVideoYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            if self.opts.get("ignore_no_formats_error"):
+                return {
+                    "id": "ig_pic_1",
+                    "title": "Sunset Snap",
+                    "thumbnails": [{"url": "https://cdn.example.com/pic.webp", "width": 1440, "height": 1800}],
+                }
+            raise media_downloader.yt_dlp.utils.DownloadError("ERROR: [Instagram] There is no video in this post")
+
+    fake_table["https://cdn.example.com/pic.webp"] = (webp_bytes, "image/webp")
+    with mock.patch("media_downloader.yt_dlp.YoutubeDL", FakeNoVideoYDL), \
+         mock.patch("media_downloader._build_http_opener", return_value=FakeOpener(fake_table)):
+        res_auto = media_downloader.download(
+            "https://www.instagram.com/p/Cphoto1/",
+            mode="video",
+            output_base=str(tmp_path / "auto_fb"),
+            quiet=True,
+        )
+    assert res_auto["success"] is True
+    assert res_auto["files"][0].endswith(".webp")
+
+    # 3) Instagram embed HTML fallback parser handles edge_sidecar_to_children carousels
+    embed_html = (
+        '<title>Beach Carousel</title>'
+        '<script>{"edge_sidecar_to_children":{"edges":['
+        '{"node":{"display_url":"https:\\/\\/scontent.cdninstagram.com\\/v\\/slide1.jpg?a=1\\u0026b=2"}},'
+        '{"node":{"display_url":"https:\\/\\/scontent.cdninstagram.com\\/v\\/slide2.jpg?a=1\\u0026b=2"}}'
+        ']}}</script>'
+    )
+    parsed_imgs = media_downloader._extract_instagram_images_from_html(embed_html)
+    assert parsed_imgs == [
+        "https://scontent.cdninstagram.com/v/slide1.jpg?a=1&b=2",
+        "https://scontent.cdninstagram.com/v/slide2.jpg?a=1&b=2",
+    ]
+
+    # 4) Flask /api/download accepts mode="photo"
+    with mock.patch("app.download", return_value={"success": True, "files": ["a.jpg"], "photo_count": 1}) as m_dl:
+        client = flask_module.app.test_client()
+        r = client.post("/api/download", json={"url": "https://www.instagram.com/p/Cphoto1/", "mode": "photo"})
+        assert r.status_code == 200
+        deadline = time.time() + 5.0
+        while time.time() < deadline and not m_dl.called:
+            time.sleep(0.02)
+        assert m_dl.call_args.kwargs["mode"] == "photo"

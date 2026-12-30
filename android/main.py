@@ -27,7 +27,7 @@ if APP_ROOT not in sys.path:
 os.chdir(APP_ROOT)
 
 try:
-    from jnius import autoclass
+    from jnius import autoclass  # type: ignore[import-not-found]
 
     autoclass("org.kivy.android.PythonActivity").mOpenExternalLinksInBrowser = True
 except Exception as exc:
@@ -51,7 +51,7 @@ def _port_open(port: int, timeout: float = 0.25) -> bool:
 
 def _start_foreground_service() -> bool:
     try:
-        from jnius import autoclass
+        from jnius import autoclass  # type: ignore[import-not-found]
 
         PythonActivity = autoclass("org.kivy.android.PythonActivity")
         activity = PythonActivity.mActivity

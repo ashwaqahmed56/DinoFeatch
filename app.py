@@ -565,7 +565,7 @@ def api_download():
     url = str(data.get("url") or "").strip()
     platform = str(data.get("platform") or "auto").strip().lower()
     mode = str(data.get("mode") or "video").strip().lower()
-    if mode not in ("audio", "video"):
+    if mode not in ("audio", "video", "photo"):
         mode = "video"
     quality = normalize_quality(mode, data.get("quality"))
     playlist_title = str(data.get("playlist_title") or "playlist").strip()

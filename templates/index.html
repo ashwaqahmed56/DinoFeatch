@@ -83,9 +83,9 @@ body{
 .mini-btn:disabled{opacity:.5;cursor:wait}
 .mini-btn.danger{color:var(--red);border-color:rgba(255,107,107,.5)}
 .mini-btn.ok{color:var(--grn);border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)}
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
 .seg button{font-family:inherit;background:var(--well);color:var(--dim);border:1px solid var(--line);
-  border-radius:8px;padding:11px;font-size:13px;font-weight:bold;cursor:pointer}
+  border-radius:8px;padding:11px 6px;font-size:12.5px;font-weight:bold;cursor:pointer;white-space:nowrap}
 .seg button.on{color:#161618;background:var(--grn);border-color:var(--grn)}
 select.in{appearance:none}
 .exec{margin-top:14px;width:100%;font-family:inherit;font-size:15px;font-weight:bold;cursor:pointer;
@@ -131,6 +131,7 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
 .f .tag{font-size:10px;font-weight:bold;padding:3px 7px;border-radius:5px;flex-shrink:0;text-transform:uppercase}
 .tag.mp3,.tag.m4a{background:rgba(245,158,11,.16);color:var(--grn);border:1px solid rgba(245,158,11,.5)}
 .tag.mp4,.tag.webm{background:rgba(255,243,230,.10);color:var(--txt);border:1px solid rgba(255,243,230,.35)}
+.tag.jpg,.tag.jpeg,.tag.png,.tag.webp,.tag.gif{background:rgba(251,191,36,.18);color:var(--amb-hi);border:1px solid rgba(251,191,36,.5)}
 .tag.zip{background:rgba(217,119,6,.25);color:var(--amb-hi);border:1px solid rgba(251,191,36,.55)}
 .f .nm{flex:1;min-width:0;font-size:12px;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .f .sz{display:block;font-size:10px;color:var(--dim)}
@@ -163,7 +164,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
 <header class="topbar" id="topbar">
   <div class="boot">
     <div class="row1"><img class="brand-ico" src="/static/icons/icon-transparent.png" alt="" onerror="this.style.display='none'"><span class="led"></span><span class="ps1">root@dinofetch:~$</span><span class="cmd">./dinofetch --v2.0</span></div>
-    <div class="ver" id="sysinfo">ffmpeg <b>yes</b> · out <b>mp4|mp3</b> · status <b style="color:var(--grn)">ONLINE</b></div>
+    <div class="ver" id="sysinfo">ffmpeg <b>yes</b> · out <b>mp4|mp3|jpg</b> · status <b style="color:var(--grn)">ONLINE</b></div>
   </div>
 </header>
 <div class="wrap">
@@ -184,8 +185,9 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
       </div>
       <span class="lbl">mode</span>
       <div class="seg">
-        <button id="bVideo" class="on" type="button">--mode=video</button>
-        <button id="bAudio" type="button">--mode=audio</button>
+        <button id="bVideo" class="on" type="button">--video</button>
+        <button id="bAudio" type="button">--audio</button>
+        <button id="bPhoto" type="button">--photo</button>
       </div>
       <span class="lbl" id="qlbl">video_quality</span>
       <select id="quality" class="in" style="margin-top:8px">
@@ -279,7 +281,8 @@ document.querySelectorAll('.tgt').forEach(t=>t.onclick=()=>{
 });
 
 const bV=document.getElementById('bVideo'), bA=document.getElementById('bAudio'),
-      q=document.getElementById('quality'), qlbl=document.getElementById('qlbl');
+      bP=document.getElementById('bPhoto'), q=document.getElementById('quality'),
+      qlbl=document.getElementById('qlbl');
 const VIDEO_QUALITIES=[
   ['best','Highest available (4K / Max)'],
   ['2160','2160p // 4K UHD'],
@@ -294,9 +297,12 @@ const AUDIO_QUALITIES=[
   ['256','256 kbps'],
   ['320','320 kbps // best']
 ];
+const PHOTO_QUALITIES=[
+  ['best','Original / Highest resolution (photo & carousel)']
+];
 function populateQualityOptions(m){
-  const list=m==='video'?VIDEO_QUALITIES:AUDIO_QUALITIES;
-  const saved=m==='video'?videoQuality:audioQuality;
+  const list=m==='video'?VIDEO_QUALITIES:(m==='photo'?PHOTO_QUALITIES:AUDIO_QUALITIES);
+  const saved=m==='video'?videoQuality:(m==='photo'?'best':audioQuality);
   q.textContent='';
   list.forEach(([val,label])=>{
     const opt=document.createElement('option');
@@ -309,16 +315,18 @@ function populateQualityOptions(m){
 }
 q.onchange=()=>{
   if(mode==='video')videoQuality=q.value;
-  else audioQuality=q.value;
+  else if(mode==='audio')audioQuality=q.value;
 };
 function setMode(m){
   mode=m;
-  bV.classList.toggle('on',m==='video'); bA.classList.toggle('on',m==='audio');
-  qlbl.textContent=m==='video'?'video_quality':'bitrate';
+  bV.classList.toggle('on',m==='video');
+  bA.classList.toggle('on',m==='audio');
+  bP.classList.toggle('on',m==='photo');
+  qlbl.textContent=m==='video'?'video_quality':(m==='photo'?'photo_quality':'bitrate');
   q.style.display='block'; qlbl.style.display='block';
   populateQualityOptions(m);
 }
-bV.onclick=()=>setMode('video'); bA.onclick=()=>setMode('audio'); setMode('video');
+bV.onclick=()=>setMode('video'); bA.onclick=()=>setMode('audio'); bP.onclick=()=>setMode('photo'); setMode('video');
 
 const urlInput=document.getElementById('url'), go=document.getElementById('go'),
       btnListPl=document.getElementById('btnListPl'),
@@ -667,9 +675,12 @@ function poll(id){
         let doneMsg='[OK] done';
         const extra=res.cookie_recovered_count?(' ('+res.cookie_recovered_count+' via cookies)'):'';
         if(res.public_folder){
-          doneMsg='[OK] saved to '+res.public_folder+extra+(res.export_warning?' ('+res.export_warning+')':'');
+          const cnt=res.photo_count?(' · '+res.photo_count+' pic(s)'):'';
+          doneMsg='[OK] saved to '+res.public_folder+cnt+extra+(res.export_warning?' ('+res.export_warning+')':'');
         }else if(res.zip_file){
           doneMsg='[OK] ZIP created ('+(res.downloaded_count||0)+' files'+extra+')';
+        }else if(res.photo_count){
+          doneMsg='[OK] saved '+res.photo_count+' photo(s)'+extra;
         }
         setTermLine('pok',doneMsg);
         addLog(doneMsg,'ok');
@@ -951,7 +962,7 @@ async function init(){
         else sys.appendChild(document.createTextNode(t));
       };
       add('ffmpeg '); add(info.ffmpeg?'ready':'fallback',true);
-      add(' · out '); add(info.ffmpeg?'mp4|mp3':'mp4|m4a',true);
+      add(' · out '); add(info.ffmpeg?'mp4|mp3|jpg':'mp4|m4a|jpg',true);
       add(' · status ');
       const st=document.createElement('b');
       st.style.color='var(--grn)';

@@ -13,6 +13,11 @@ _MIME_TYPES = {
     ".webm": "video/webm",
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
     ".zip": "application/zip",
     ".apk": "application/vnd.android.package-archive",
 }
@@ -33,7 +38,7 @@ def is_android() -> bool:
 
 
 def _get_activity():
-    from jnius import autoclass
+    from jnius import autoclass  # type: ignore[import-not-found]
 
     PythonActivity = autoclass("org.kivy.android.PythonActivity")
     return PythonActivity.mActivity
@@ -41,7 +46,7 @@ def _get_activity():
 
 def _get_context():
     """Return running Android Activity or PythonService Context."""
-    from jnius import autoclass, cast
+    from jnius import autoclass, cast  # type: ignore[import-not-found]
 
     activity = _get_activity()
     if activity is not None:
@@ -89,7 +94,7 @@ def ensure_runtime_permissions() -> bool:
     if not is_android():
         return True
     try:
-        from jnius import autoclass
+        from jnius import autoclass  # type: ignore[import-not-found]
 
         activity = _get_activity()
         if activity is None:
@@ -128,7 +133,7 @@ def acquire_cpu_wakelock() -> None:
         try:
             if _CPU_WAKELOCK is not None and _CPU_WAKELOCK.isHeld():
                 return
-            from jnius import autoclass
+            from jnius import autoclass  # type: ignore[import-not-found]
 
             ctx = _get_context()
             if ctx is None:
@@ -184,7 +189,7 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube", subd
     rel_location = f"Download/{rel_sub}/{filename}"
 
     try:
-        from jnius import autoclass
+        from jnius import autoclass  # type: ignore[import-not-found]
 
         context = _get_context()
         if context is None:
@@ -276,7 +281,7 @@ def open_exported_file(uri_str: str | None = None, mime_type: str | None = None,
     if not is_android():
         return {"opened": False, "error": "Not running on Android"}
     try:
-        from jnius import autoclass
+        from jnius import autoclass  # type: ignore[import-not-found]
 
         context = _get_context()
         if context is None:
@@ -313,7 +318,7 @@ def launch_apk_installer(uri_str: str | None = None) -> dict:
     if not is_android():
         return {"launched": False, "error": "Not running on Android"}
     try:
-        from jnius import autoclass
+        from jnius import autoclass  # type: ignore[import-not-found]
 
         context = _get_context()
         if context is None:
@@ -366,7 +371,7 @@ def pick_cookies_file_via_picker(timeout: float = 120.0) -> dict:
         return {"picked": False, "error": "File picker is already open"}
 
     try:
-        from jnius import PythonJavaClass, autoclass, cast, java_method
+        from jnius import PythonJavaClass, autoclass, cast, java_method  # type: ignore[import-not-found]
 
         activity = _get_activity()
         if activity is None:

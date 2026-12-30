@@ -67,6 +67,7 @@ def interactive():
     mode = ask_choice("Download as:", [
         ("video", "Video (MP4)"),
         ("audio", "Audio (MP3)"),
+        ("photo", "Photo / Carousel (JPG/PNG)"),
     ], default="video" if auto in ("instagram", "facebook") else "audio")
 
     if mode == "video":
@@ -78,6 +79,8 @@ def interactive():
             ("720", "720p (HD)"),
             ("480", "480p (small)"),
         ], default="best")
+    elif mode == "photo":
+        quality = "best"
     else:
         quality = ask_choice("Audio quality:", [
             ("128", "128 kbps (small)"),
@@ -130,7 +133,7 @@ def main():
     ap.add_argument("--url", "-u", help="Media URL")
     ap.add_argument("--platform", "-p", default="auto",
                     choices=["auto", "youtube", "instagram", "facebook"])
-    ap.add_argument("--mode", "-m", default="audio", choices=["audio", "video"])
+    ap.add_argument("--mode", "-m", default="audio", choices=["audio", "video", "photo"])
     ap.add_argument("--quality", "-q", default=None,
                     choices=["best", "2160", "1440", "1080", "720", "480", "128", "192", "256", "320"])
     ap.add_argument("--output", "-o", default=None, help="Base output dir (default: downloads/)")

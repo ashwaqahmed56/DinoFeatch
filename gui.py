@@ -84,6 +84,9 @@ QUALITIES = [
     ("256", "256 kbps"),
     ("320", "320 kbps  //  best"),
 ]
+PHOTO_QUALITIES = [
+    ("best", "Original  //  Highest resolution"),
+]
 BROWSERS = [
     (None, "Saved cookies.txt / None"),
     ("firefox", "Firefox (desktop cookies)"),
@@ -247,7 +250,7 @@ class DinoFetchApp:
                  fg="#ffffff", font=FONT_B).pack(side="left")
         self._label(
             head,
-            f"engine yt-dlp   ·   ffmpeg {'yes' if FFMPEG_EXE else 'no'}   ·   out mp4|mp3",
+            f"engine yt-dlp   ·   ffmpeg {'yes' if FFMPEG_EXE else 'no'}   ·   out mp4|mp3|jpg",
             color=DIM,
             padx=18,
             pady=(0, 14),
@@ -293,10 +296,10 @@ class DinoFetchApp:
         modes = tk.Frame(body, bg=PANEL)
         modes.pack(fill="x")
         self.mode_buttons = {}
-        for key, label in (("video", "--mode=video"), ("audio", "--mode=audio")):
+        for idx, (key, label) in enumerate((("video", "--video"), ("audio", "--audio"), ("photo", "--photo"))):
             btn = self._button(modes, label, lambda k=key: self.set_mode(k), font=FONT)
             btn.pack(side="left", fill="x", expand=True,
-                     padx=(0 if key == "video" else 8, 0))
+                     padx=(0 if idx == 0 else 6, 0))
             self.mode_buttons[key] = btn
 
         self.qlbl = self._label(body, "> video_quality", pady=(18, 6))
@@ -442,6 +445,10 @@ class DinoFetchApp:
             self.qlbl.configure(text="> video_quality")
             self.quality.configure(values=[label for _, label in VIDEO_QUALITIES])
             self.quality.current(min(self._video_q_idx, len(VIDEO_QUALITIES) - 1))
+        elif mode == "photo":
+            self.qlbl.configure(text="> photo_quality")
+            self.quality.configure(values=[label for _, label in PHOTO_QUALITIES])
+            self.quality.current(0)
         else:
             self.qlbl.configure(text="> bitrate")
             self.quality.configure(values=[label for _, label in QUALITIES])
@@ -465,7 +472,12 @@ class DinoFetchApp:
         elif detected != "unknown" and detected != platform:
             self.write(f"> url looks like {detected}, using {platform}")
         q_idx = max(0, self.quality.current())
-        quality = VIDEO_QUALITIES[q_idx][0] if self.mode == "video" else QUALITIES[q_idx][0]
+        if self.mode == "video":
+            quality = VIDEO_QUALITIES[q_idx][0]
+        elif self.mode == "photo":
+            quality = "best"
+        else:
+            quality = QUALITIES[q_idx][0]
         browser = BROWSERS[self.browser_box.current()][0]
 
         self.busy = True

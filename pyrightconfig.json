@@ -1,0 +1,20 @@
+{
+  "include": [
+    "app.py",
+    "media_downloader.py",
+    "gui.py",
+    "download.py",
+    "android",
+    "tests"
+  ],
+  "exclude": [
+    "build",
+    "dist",
+    "downloads",
+    "**/__pycache__"
+  ],
+  "extraPaths": [
+    ".",
+    "android"
+  ]
+}

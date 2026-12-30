@@ -6,17 +6,21 @@ Core downloader for YouTube / Instagram / Facebook.
 - Playlist inspection + batch ZIP packaging
 - Used by the web app (app.py), desktop GUI (gui.py), CLI (download.py), and Android APK
 """
+import html
 import http.cookiejar
 import json
 import os
 import random
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.parse
+import urllib.request
 import uuid
 import zipfile
 
@@ -34,18 +38,23 @@ except ImportError:
     print("ERROR: yt-dlp not installed. Run: pip install -r requirements.txt")
     raise
 
-MEDIA_EXTS = (".mp3", ".mp4", ".m4a", ".webm", ".zip")
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+MEDIA_EXTS = (".mp3", ".mp4", ".m4a", ".webm", ".zip") + IMAGE_EXTS
 AUDIO_QUALITIES = ("128", "192", "256", "320")
 VIDEO_QUALITIES = ("best", "2160", "1440", "1080", "720", "480")
+PHOTO_QUALITIES = ("best",)
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 ANDROID_DIAGNOSTICS: list[str] = []
 
 
 def normalize_quality(mode: str, quality: str | None) -> str:
-    """Resolve user quality choice cleanly for video (default 'best') or audio (default '192')."""
+    """Resolve user quality choice cleanly for video, photo, or audio mode."""
     q = str(quality or "").strip().lower()
-    if (mode or "").strip().lower() == "video":
+    m = (mode or "").strip().lower()
+    if m == "video":
         return q if q in VIDEO_QUALITIES else "best"
+    if m == "photo":
+        return "best"
     if q == "best":
         return "320"
     return q if q in AUDIO_QUALITIES else "192"
@@ -697,6 +706,375 @@ def short_name(title: str, vid_id: str = "", max_len: int = 60) -> str:
     return name
 
 
+_IMAGE_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+_MAX_IMAGE_BYTES = 50 * 1024 * 1024
+_META_TAG_RE = re.compile(r"<meta\b[^>]*>", re.I)
+_ATTR_RE = re.compile(r"""([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        cafile = certifi.where()
+        if cafile and os.path.isfile(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    except Exception:
+        pass
+    return ssl.create_default_context()
+
+
+def _build_http_opener(cookies: str | None = None) -> urllib.request.OpenerDirector:
+    handlers: list[urllib.request.BaseHandler] = [
+        urllib.request.HTTPSHandler(context=_ssl_context()),
+    ]
+    if cookies and os.path.isfile(cookies):
+        jar = http.cookiejar.MozillaCookieJar(cookies)
+        try:
+            jar.load(ignore_discard=True, ignore_expires=True)
+            handlers.append(urllib.request.HTTPCookieProcessor(jar))
+        except Exception:
+            pass
+    return urllib.request.build_opener(*handlers)
+
+
+def _is_http_url(url: str | None) -> bool:
+    try:
+        parsed = urllib.parse.urlsplit(str(url or "").strip())
+        return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+    except Exception:
+        return False
+
+
+def _looks_like_direct_image_url(url: str) -> bool:
+    if not _is_http_url(url):
+        return False
+    path = urllib.parse.urlsplit(url).path.lower()
+    return path.endswith((".jpg", ".jpeg", ".png", ".webp", ".gif"))
+
+
+def _is_no_video_error(msg: str | None) -> bool:
+    low = (msg or "").lower()
+    return any(tok in low for tok in (
+        "there is no video in this post",
+        "no video found",
+        "no video formats",
+    ))
+
+
+def _best_thumbnail_url(item: dict | None) -> str | None:
+    if not isinstance(item, dict):
+        return None
+    best_url = None
+    best_score = (-1, -1, -1, -1, -1)
+    thumbs = item.get("thumbnails")
+    if isinstance(thumbs, list):
+        for idx, t in enumerate(thumbs):
+            if not isinstance(t, dict):
+                continue
+            cand = str(t.get("url") or "").strip()
+            if not _is_http_url(cand):
+                continue
+            w = int(t.get("width") or 0) if isinstance(t.get("width"), (int, float)) else 0
+            h = int(t.get("height") or 0) if isinstance(t.get("height"), (int, float)) else 0
+            pref = int(t.get("preference") or 0) if isinstance(t.get("preference"), (int, float)) else 0
+            score = (w * h, w, h, pref, idx)
+            if score > best_score:
+                best_score = score
+                best_url = cand
+    if best_url:
+        return best_url
+    direct = str(item.get("thumbnail") or "").strip()
+    return direct if _is_http_url(direct) else None
+
+
+def _collect_info_images(info: dict | None) -> tuple[str | None, list[str], dict]:
+    if not isinstance(info, dict):
+        return None, [], {}
+    title = info.get("title") or info.get("id") or None
+    headers = info.get("http_headers") if isinstance(info.get("http_headers"), dict) else {}
+    urls: list[str] = []
+    seen: set[str] = set()
+    if info.get("_type") == "playlist" and isinstance(info.get("entries"), list):
+        for entry in info["entries"]:
+            u = _best_thumbnail_url(entry)
+            if u and u not in seen:
+                seen.add(u)
+                urls.append(u)
+                if not headers and isinstance(entry.get("http_headers"), dict):
+                    headers = entry["http_headers"]
+    else:
+        u = _best_thumbnail_url(info)
+        if u:
+            urls.append(u)
+    return title, urls, headers
+
+
+def _unescape_json_str(raw: str) -> str:
+    try:
+        return json.loads('"' + raw + '"')
+    except Exception:
+        return raw.replace("\\/", "/").replace("\\u0026", "&")
+
+
+def _is_usable_photo_url(cand: str, platform: str) -> bool:
+    if not _is_http_url(cand):
+        return False
+    low = cand.lower()
+    if any(bad in low for bad in (
+        "lookaside.fbsbx.com",
+        "/rsrc.php",
+        "static.cdninstagram.com",
+        "static.xx.fbcdn.net",
+        "/images/emoji",
+        "t51.2885-19",
+        "s150x150",
+        "s320x320",
+    )):
+        return False
+    if platform == "instagram" and "instagram_static" in low:
+        return False
+    return True
+
+
+def _extract_meta_images(page_html: str, platform: str) -> tuple[str | None, list[str]]:
+    title = None
+    m_title = re.search(r"<title[^>]*>(.*?)</title>", page_html, re.I | re.S)
+    if m_title:
+        title = re.sub(r"\s+", " ", html.unescape(m_title.group(1))).strip() or None
+    images: list[str] = []
+    for tag in _META_TAG_RE.findall(page_html):
+        attrs = {k.lower(): (v1 or v2) for k, v1, v2 in _ATTR_RE.findall(tag)}
+        key = (attrs.get("property") or attrs.get("name") or "").lower()
+        content = html.unescape(attrs.get("content") or "").strip()
+        if key == "og:title" and content:
+            title = content
+        elif key in ("og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"):
+            if _is_usable_photo_url(content, platform) and content not in images:
+                images.append(content)
+    return title, images
+
+
+def _extract_instagram_images_from_html(page_html: str) -> list[str]:
+    """Extract single or ordered carousel photo URLs from Instagram embed/page JSON."""
+    urls: list[str] = []
+    seen: set[str] = set()
+
+    def add(u: str | None):
+        if u and _is_usable_photo_url(u, "instagram") and u not in seen:
+            seen.add(u)
+            urls.append(u)
+
+    # First check structured carousel_media arrays if embedded in JSON
+    for m in re.finditer(r'"carousel_media"\s*:\s*\[', page_html):
+        try:
+            slides, _ = json.JSONDecoder().raw_decode(page_html[m.end() - 1:])
+            if isinstance(slides, list):
+                for slide in slides:
+                    if not isinstance(slide, dict):
+                        continue
+                    cands = ((slide.get("image_versions2") or {}).get("candidates") or [])
+                    best = _best_thumbnail_url({"thumbnails": cands, "thumbnail": slide.get("display_url")})
+                    add(best)
+        except Exception:
+            pass
+    if urls:
+        return urls
+
+    # Next check GraphQL edge_sidecar_to_children or display_url tokens in slide order
+    sidecar_pos = page_html.find("edge_sidecar_to_children")
+    target_html = page_html[sidecar_pos:] if sidecar_pos != -1 else page_html
+    for raw in re.findall(r'"display_url"\s*:\s*"((?:[^"\\]|\\.)+)"', target_html):
+        add(_unescape_json_str(raw))
+    if not urls and sidecar_pos != -1:
+        for raw in re.findall(r'"display_url"\s*:\s*"((?:[^"\\]|\\.)+)"', page_html):
+            add(_unescape_json_str(raw))
+    return urls
+
+
+def _extract_facebook_images_from_html(page_html: str) -> list[str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+    for pat in (
+        r'"(?:photo_image|viewer_image|preferred_thumbnail)"\s*:\s*\{[^{}]*"uri"\s*:\s*"((?:[^"\\]|\\.)+)"',
+        r'"image"\s*:\s*\{\s*"uri"\s*:\s*"((?:[^"\\]|\\.)+)"',
+    ):
+        for raw in re.findall(pat, page_html):
+            cand = _unescape_json_str(raw)
+            if _is_usable_photo_url(cand, "facebook") and cand not in seen:
+                seen.add(cand)
+                urls.append(cand)
+    return urls
+
+
+def _extract_images_from_webpage(
+    url: str, platform: str, cookies: str | None = None
+) -> tuple[str | None, list[str]]:
+    if _looks_like_direct_image_url(url):
+        return None, [url]
+    if not _is_http_url(url):
+        return None, []
+
+    opener = _build_http_opener(cookies)
+    candidates = [url]
+    if platform == "instagram":
+        m = re.search(r"instagram\.com/(?:[^/]+/)?(?:p|reel|tv)/([A-Za-z0-9_-]+)", url, re.I)
+        if m:
+            embed_url = f"https://www.instagram.com/p/{m.group(1)}/embed/captioned/"
+            candidates = [embed_url, url]
+
+    best_title = None
+    for cand_url in candidates:
+        try:
+            req = urllib.request.Request(
+                cand_url,
+                headers={
+                    "User-Agent": _IMAGE_UA,
+                    "Accept": "text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+            )
+            with opener.open(req, timeout=20) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if ctype.startswith("image/"):
+                    return None, [resp.geturl() or cand_url]
+                raw = resp.read(3 * 1024 * 1024)
+            page_html = raw.decode("utf-8", errors="replace")
+        except Exception:
+            continue
+
+        meta_title, meta_imgs = _extract_meta_images(page_html, platform)
+        if meta_title and not best_title:
+            best_title = meta_title
+
+        if platform == "instagram":
+            ig_imgs = _extract_instagram_images_from_html(page_html)
+            if ig_imgs:
+                return best_title, ig_imgs
+        elif platform == "facebook":
+            fb_imgs = _extract_facebook_images_from_html(page_html)
+            if fb_imgs:
+                return best_title, fb_imgs
+
+        if meta_imgs:
+            return best_title, meta_imgs
+
+    return best_title, []
+
+
+def _is_valid_image_head(head: bytes, content_type: str) -> bool:
+    ct = (content_type or "").lower()
+    if "text/html" in ct or head.lstrip().lower().startswith((b"<!doctype", b"<html", b"<script")):
+        return False
+    if head.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a")):
+        return True
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return True
+    if len(head) >= 12 and head[4:8] == b"ftyp" and head[8:12] in (b"avif", b"avis", b"heic", b"mif1"):
+        return True
+    return ct.startswith("image/")
+
+
+def _detect_image_ext(head: bytes, content_type: str, img_url: str) -> str:
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    ct = (content_type or "").lower()
+    if "png" in ct:
+        return ".png"
+    if "webp" in ct:
+        return ".webp"
+    if "jpeg" in ct or "jpg" in ct:
+        return ".jpg"
+    ext = os.path.splitext(urllib.parse.urlsplit(img_url).path)[1].lower()
+    return ".jpg" if ext in (".jpg", ".jpeg") else (ext if ext in IMAGE_EXTS else ".jpg")
+
+
+def _download_image_items(
+    image_urls: list[str],
+    title: str,
+    folder: str,
+    platform: str,
+    cookies: str | None,
+    http_headers: dict | None,
+    progress_callback,
+    log,
+    reported_files: set[str],
+) -> list[str]:
+    if not image_urls:
+        return []
+    opener = _build_http_opener(cookies)
+    base = short_name(title, "photo", max_len=55)
+    total = len(image_urls)
+    saved: list[str] = []
+    req_headers = {"User-Agent": _IMAGE_UA, "Accept": "image/*,*/*;q=0.8"}
+    if isinstance(http_headers, dict):
+        if http_headers.get("Referer"):
+            req_headers["Referer"] = str(http_headers["Referer"])
+    elif platform == "instagram":
+        req_headers["Referer"] = "https://www.instagram.com/"
+
+    for idx, img_url in enumerate(image_urls, 1):
+        if not _is_http_url(img_url):
+            continue
+        req = urllib.request.Request(img_url, headers=req_headers)
+        tmp_path = None
+        try:
+            with opener.open(req, timeout=25) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                first_chunk = resp.read(65536)
+                if not first_chunk or not _is_valid_image_head(first_chunk[:32], ctype):
+                    log(f"[warn] Skipped non-image response for slide {idx}")
+                    continue
+                ext = _detect_image_ext(first_chunk[:32], ctype, img_url)
+                stem = base if total == 1 else f"{base} ({idx:02d})"
+                dest_path = os.path.abspath(os.path.join(folder, stem + ext))
+                fd, tmp_path = tempfile.mkstemp(prefix=".dl_img_", suffix=ext, dir=folder)
+                written = 0
+                try:
+                    os.write(fd, first_chunk)
+                    written += len(first_chunk)
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > _MAX_IMAGE_BYTES:
+                            raise RuntimeError("Image exceeds 50 MB limit")
+                        os.write(fd, chunk)
+                finally:
+                    os.close(fd)
+                os.replace(tmp_path, dest_path)
+                tmp_path = None
+                reported_files.add(dest_path)
+                saved.append(dest_path)
+                fname = os.path.basename(dest_path)
+                log(f"Downloaded photo ({idx}/{total}): {fname}")
+                if progress_callback:
+                    progress_callback({
+                        "status": "downloading",
+                        "percent": round(idx * 100.0 / total, 1),
+                        "filename": fname,
+                    })
+        except Exception as exc:
+            log(f"[warn] Photo {idx}/{total} failed: {exc}")
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+    return saved
+
+
 def _format_duration(seconds) -> str:
     if seconds is None:
         return ""
@@ -741,6 +1119,7 @@ def _inspect_playlist_once(
         "extract_flat": "in_playlist",
         "noplaylist": False,
         "ignoreerrors": True,
+        "ignore_no_formats_error": True,
         "quiet": True,
         "no_warnings": True,
         "logger": logger,
@@ -778,7 +1157,7 @@ def _inspect_playlist_once(
         for idx, entry in enumerate(raw_entries, 1):
             if not isinstance(entry, dict):
                 continue
-            entry_url = _resolve_entry_url(entry, platform)
+            entry_url = _resolve_entry_url(entry, platform) or _best_thumbnail_url(entry) or ""
             if not entry_url:
                 continue
             entries.append({
@@ -837,6 +1216,175 @@ def inspect_playlist(
 
 # ---------- main download ----------
 
+def _finalize_download_result(
+    folder: str,
+    before_stats: dict,
+    reported_files: set[str],
+    platform: str,
+    mode: str,
+    title: str,
+    cookies: str | None,
+    cookies_from_browser: str | None,
+    export_android: bool,
+    logger: _CaptureLogger,
+    log,
+    quiet: bool,
+    extra: dict | None = None,
+) -> dict:
+    after_stats = _snapshot_media(folder)
+    folder_abs = os.path.abspath(folder)
+    changed = {
+        os.path.abspath(os.path.join(folder, name))
+        for name, stat_val in after_stats.items()
+        if name not in before_stats or before_stats[name] != stat_val
+    }
+    for fp in reported_files:
+        if (
+            os.path.isfile(fp)
+            and fp.lower().endswith(MEDIA_EXTS)
+            and os.path.normcase(os.path.dirname(fp)) == os.path.normcase(folder_abs)
+        ):
+            changed.add(fp)
+
+    new_files = sorted(changed, key=lambda p: os.path.getmtime(p))
+    if not new_files:
+        err_msg = logger.errors[-1] if logger.errors else "No file saved. Private or bot-checked? Try again later."
+        if not quiet:
+            print(f"Failed: {err_msg}")
+        return {"success": False, "error": err_msg,
+                "platform": platform, "mode": mode, "folder": folder}
+
+    log(f"Saved {len(new_files)} file(s): {', '.join(os.path.basename(f) for f in new_files)}")
+
+    result = {
+        "success": True,
+        "platform": platform,
+        "mode": mode,
+        "folder": folder,
+        "files": new_files,
+        "title": title,
+        "used_cookies": bool(cookies or cookies_from_browser),
+    }
+    if extra:
+        result.update(extra)
+
+    if export_android and is_android():
+        exported, export_errors = _export_android_files(new_files, platform, log)
+        if exported:
+            result["exported"] = exported
+            result["public_folder"] = f"Download/DinoFetch/{platform}"
+        if export_errors:
+            result["export_warning"] = "; ".join(export_errors)
+
+    if not quiet:
+        print("Done")
+    return result
+
+
+def _run_photo_download(
+    url: str,
+    platform: str,
+    folder: str,
+    cookies: str | None,
+    cookies_from_browser: str | None,
+    progress_callback,
+    log_callback,
+    quiet: bool,
+    export_android: bool,
+    log_prefix: str,
+    effective_mode: str = "photo",
+) -> dict:
+    def log(msg: str) -> None:
+        if log_callback:
+            log_callback(f"{log_prefix}{msg}")
+
+    os.makedirs(folder, exist_ok=True)
+    before_stats = _snapshot_media(folder)
+    reported_files: set[str] = set()
+    logger = _CaptureLogger(quiet=quiet, log_callback=log_callback)
+
+    auth_desc = f"browser:{cookies_from_browser}" if cookies_from_browser else ("cookies.txt" if cookies else "none")
+    log(f"Target={platform} | Mode={effective_mode} | Quality=original | Auth={auth_desc}")
+
+    title = None
+    image_urls: list[str] = []
+    http_headers: dict = {}
+
+    if _looks_like_direct_image_url(url):
+        base_name = os.path.splitext(os.path.basename(urllib.parse.urlsplit(url).path))[0] or "photo"
+        title = urllib.parse.unquote(base_name)
+        image_urls = [url]
+    else:
+        photo_opts = {
+            "ignoreerrors": True,
+            "noplaylist": False,
+            "ignore_no_formats_error": True,
+            "skip_download": True,
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "logger": logger,
+            "js_runtimes": _build_js_runtimes(),
+        }
+        if cookies:
+            photo_opts["cookiefile"] = cookies
+        if cookies_from_browser:
+            photo_opts["cookiesfrombrowser"] = (cookies_from_browser, None, None, None)
+
+        log("Extracting photo / carousel metadata...")
+        try:
+            with yt_dlp.YoutubeDL(photo_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+            if info:
+                title, image_urls, http_headers = _collect_info_images(info)
+        except Exception as exc:
+            logger.errors.append(_clean_error(exc) or str(exc))
+
+        if not image_urls:
+            log("Trying direct/embed photo parser...")
+            meta_title, fallback_imgs = _extract_images_from_webpage(url, platform, cookies=cookies)
+            if fallback_imgs:
+                image_urls = fallback_imgs
+                if not title:
+                    title = meta_title
+
+    if not image_urls:
+        err_msg = logger.errors[-1] if logger.errors else "No photo or carousel images found."
+        log(f"[error] {err_msg}")
+        if not quiet:
+            print(f"Failed: {err_msg}")
+        return {"success": False, "error": err_msg,
+                "platform": platform, "mode": effective_mode, "folder": folder}
+
+    title = title or short_name(url, "photo")
+    log(f"Found {len(image_urls)} image(s): {title}")
+    if not quiet:
+        print(title)
+
+    saved = _download_image_items(
+        image_urls,
+        title=title,
+        folder=folder,
+        platform=platform,
+        cookies=cookies,
+        http_headers=http_headers,
+        progress_callback=progress_callback,
+        log=log,
+        reported_files=reported_files,
+    )
+    if not saved:
+        err_msg = logger.errors[-1] if logger.errors else "Could not download image(s)."
+        log(f"[error] {err_msg}")
+        return {"success": False, "error": err_msg,
+                "platform": platform, "mode": effective_mode, "folder": folder}
+
+    return _finalize_download_result(
+        folder, before_stats, reported_files, platform, effective_mode, title,
+        cookies, cookies_from_browser, export_android, logger, log, quiet,
+        extra={"photo_count": len(saved)},
+    )
+
+
 def _run_ytdlp_download(
     url: str,
     platform: str,
@@ -853,6 +1401,13 @@ def _run_ytdlp_download(
     export_android: bool,
     log_prefix: str,
 ) -> dict:
+    if mode == "photo":
+        return _run_photo_download(
+            url, platform, folder, cookies, cookies_from_browser,
+            progress_callback, log_callback, quiet, export_android, log_prefix,
+            effective_mode="photo",
+        )
+
     def log(msg: str) -> None:
         if log_callback:
             log_callback(f"{log_prefix}{msg}")
@@ -944,12 +1499,19 @@ def _run_ytdlp_download(
         ydl_opts["cookiesfrombrowser"] = (cookies_from_browser, None, None, None)
     ydl_opts = {k: v for k, v in ydl_opts.items() if v is not None}
 
+    photo_count = 0
     try:
         log("Extracting stream metadata...")
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
             if info is None:
                 err_msg = logger.errors[-1] if logger.errors else "Could not fetch info. Private or login-required?"
+                if mode == "video" and (_is_no_video_error(err_msg) or _looks_like_direct_image_url(url)):
+                    return _run_photo_download(
+                        url, platform, folder, cookies, cookies_from_browser,
+                        progress_callback, log_callback, quiet, export_android, log_prefix,
+                        effective_mode="photo",
+                    )
                 if not quiet:
                     print(f"Failed: {err_msg}")
                 return {"success": False, "error": err_msg,
@@ -959,63 +1521,61 @@ def _run_ytdlp_download(
             if not quiet:
                 print(title)
             if info.get("_type") == "playlist":
-                ydl.process_ie_result(info, download=True)
+                raw_entries = info.get("entries")
+                if mode == "video" and isinstance(raw_entries, list) and raw_entries:
+                    photo_urls = []
+                    video_entries = []
+                    for entry in raw_entries:
+                        if not isinstance(entry, dict):
+                            continue
+                        is_photo_slide = (
+                            not entry.get("formats")
+                            and not entry.get("url")
+                            and not entry.get("_type")
+                            and _best_thumbnail_url(entry)
+                        )
+                        if is_photo_slide:
+                            photo_urls.append(_best_thumbnail_url(entry))
+                        else:
+                            video_entries.append(entry)
+                    if photo_urls:
+                        saved_imgs = _download_image_items(
+                            photo_urls,
+                            title=title,
+                            folder=folder,
+                            platform=platform,
+                            cookies=cookies,
+                            http_headers=info.get("http_headers"),
+                            progress_callback=progress_callback,
+                            log=log,
+                            reported_files=reported_files,
+                        )
+                        photo_count = len(saved_imgs)
+                    if video_entries:
+                        info["entries"] = video_entries
+                        ydl.process_ie_result(info, download=True)
+                else:
+                    ydl.process_ie_result(info, download=True)
             else:
                 base = short_name(title, info.get("id", ""))
                 safe_base = base.replace("%", "%%")
                 ydl.params["outtmpl"] = {"default": os.path.join(folder, safe_base + ".%(ext)s")}
                 ydl.process_ie_result(info, download=True)
 
-        after_stats = _snapshot_media(folder)
-        folder_abs = os.path.abspath(folder)
-        changed = {
-            os.path.abspath(os.path.join(folder, name))
-            for name, stat_val in after_stats.items()
-            if name not in before_stats or before_stats[name] != stat_val
-        }
-        for fp in reported_files:
-            if (
-                os.path.isfile(fp)
-                and fp.lower().endswith(MEDIA_EXTS)
-                and os.path.normcase(os.path.dirname(fp)) == os.path.normcase(folder_abs)
-            ):
-                changed.add(fp)
-
-        new_files = sorted(changed, key=lambda p: os.path.getmtime(p))
-
-        if not new_files:
-            err_msg = logger.errors[-1] if logger.errors else "No file saved. Private or bot-checked? Try again later."
-            if not quiet:
-                print(f"Failed: {err_msg}")
-            return {"success": False, "error": err_msg,
-                    "platform": platform, "mode": mode, "folder": folder}
-
-        log(f"Saved {len(new_files)} file(s): {', '.join(os.path.basename(f) for f in new_files)}")
-
-        result = {
-            "success": True,
-            "platform": platform,
-            "mode": mode,
-            "folder": folder,
-            "files": new_files,
-            "title": title,
-            "used_cookies": bool(cookies or cookies_from_browser),
-        }
-
-        if export_android and is_android():
-            exported, export_errors = _export_android_files(new_files, platform, log)
-            if exported:
-                result["exported"] = exported
-                result["public_folder"] = f"Download/DinoFetch/{platform}"
-            if export_errors:
-                result["export_warning"] = "; ".join(export_errors)
-
-        if not quiet:
-            print("Done")
-
-        return result
+        extra = {"photo_count": photo_count} if photo_count else None
+        return _finalize_download_result(
+            folder, before_stats, reported_files, platform, mode, title,
+            cookies, cookies_from_browser, export_android, logger, log, quiet, extra=extra,
+        )
     except Exception as e:
         msg = _clean_error(e) or (logger.errors[-1] if logger.errors else str(e))
+        if mode == "video" and (_is_no_video_error(msg) or _looks_like_direct_image_url(url)):
+            log("No video stream detected — downloading photos/carousel instead...")
+            return _run_photo_download(
+                url, platform, folder, cookies, cookies_from_browser,
+                progress_callback, log_callback, quiet, export_android, log_prefix,
+                effective_mode="photo",
+            )
         log(f"[error] {msg}")
         if not quiet:
             print(f"Failed: {msg}")
@@ -1031,7 +1591,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
              quiet: bool = False, export_android: bool = True,
              log_prefix: str = "", try_cookieless_first: bool = True) -> dict:
     """
-    Download url as audio(mp3/m4a) or video(mp4).
+    Download url as audio(mp3/m4a), video(mp4), or photo(jpg/png/webp carousel/single).
     By default tries without cookies first and only uses cookies as fallback on failure
     to minimize account ban risk.
     """
@@ -1046,7 +1606,7 @@ def download(url: str, platform: str | None = None, mode: str = "audio",
             platform = "youtube"
 
     mode = (mode or "audio").lower()
-    if mode not in ("audio", "video"):
+    if mode not in ("audio", "video", "photo"):
         mode = "audio"
 
     folder = get_output_folder(platform, output_base)
