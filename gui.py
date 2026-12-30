@@ -49,20 +49,20 @@ def _enable_dpi_awareness():
 
 _enable_dpi_awareness()
 
-BG = "#161618"
-PANEL = "#1e1e22"
-PANEL2 = "#26262b"
-WELL = "#101012"
-SAVE_BG = "#221f1a"
-AMB_DEEP = "#D97706"
-AMB_TINT = "#2d2518"
-LINE = "#3a3228"
-GRN = "#F59E0B"
-CYN = "#F59E0B"
-TXT = "#FFF3E6"
-DIM = "#b8a898"
+BG = "#0b0e0d"
+PANEL = "#121916"
+PANEL2 = "#18221e"
+WELL = "#070a09"
+SAVE_BG = "#16201c"
+AMB_DEEP = "#c92a2a"
+AMB_TINT = "#193028"
+LINE = "#23362e"
+GRN = "#18b88a"
+CYN = "#f0b429"
+TXT = "#f6f1e7"
+DIM = "#94a39d"
 RED = "#ff6b6b"
-AMB = "#FBBF24"
+AMB = "#f0b429"
 
 PLATFORMS = [
     ("auto", "AUTO"),
@@ -71,21 +71,21 @@ PLATFORMS = [
     ("facebook", "FACEBOOK"),
 ]
 VIDEO_QUALITIES = [
-    ("best", "Highest available  //  4K / Max"),
-    ("2160", "2160p  //  4K UHD"),
-    ("1440", "1440p  //  2K QHD"),
-    ("1080", "1080p  //  Full HD"),
-    ("720", "720p  //  HD"),
-    ("480", "480p  //  small"),
+    ("best", "Hashira Max  //  4K / 8K"),
+    ("2160", "Upper Moon  //  2160p (4K)"),
+    ("1440", "Kinoe  //  1440p (2K QHD)"),
+    ("1080", "Full HD  //  1080p"),
+    ("720", "Standard  //  720p HD"),
+    ("480", "Data Saver  //  480p"),
 ]
 QUALITIES = [
-    ("128", "128 kbps  //  small"),
-    ("192", "192 kbps  //  recommended"),
-    ("256", "256 kbps"),
-    ("320", "320 kbps  //  best"),
+    ("128", "Light  //  128 kbps"),
+    ("192", "Balanced  //  192 kbps"),
+    ("256", "Sharp  //  256 kbps"),
+    ("320", "Master  //  320 kbps"),
 ]
 PHOTO_QUALITIES = [
-    ("best", "Original  //  Highest resolution"),
+    ("best", "Original Master Resolution"),
 ]
 BROWSERS = [
     (None, "Saved cookies.txt / None"),
@@ -244,10 +244,10 @@ class DinoFetchApp:
         row.pack(fill="x", padx=18, pady=(14, 2))
         self.led = tk.Label(row, text="■", bg=PANEL, fg=GRN, font=FONT_B)
         self.led.pack(side="left")
-        tk.Label(row, text="root@dinofetch:~$", bg=PANEL, fg=GRN,
-                 font=FONT_B).pack(side="left", padx=(8, 16))
-        tk.Label(row, text=f"./dinofetch --v{VERSION}", bg=PANEL,
-                 fg="#ffffff", font=FONT_B).pack(side="left")
+        tk.Label(row, text="DINOFETCH", bg=PANEL, fg=TXT,
+                 font=FONT_B).pack(side="left", padx=(8, 12))
+        tk.Label(row, text=f"鬼殺隊 v{VERSION}", bg=PANEL,
+                 fg=AMB, font=FONT_B).pack(side="left")
         self._label(
             head,
             f"engine yt-dlp   ·   ffmpeg {'yes' if FFMPEG_EXE else 'no'}   ·   out mp4|mp3|jpg",
@@ -270,7 +270,7 @@ class DinoFetchApp:
         cols.bind("<Configure>", self._resize_columns, add="+")
 
         # ============ LEFT: the download form ============
-        self._label(left, "[1] DOWNLOAD", color=CYN, font=FONT_B, padx=20, pady=(16, 12))
+        self._label(left, "壱  SELECT REALM", color=CYN, font=FONT_B, padx=20, pady=(16, 12))
         body = tk.Frame(left, bg=PANEL)
         body.pack(fill="both", expand=True, padx=20, pady=(0, 18))
 
@@ -283,7 +283,7 @@ class DinoFetchApp:
             self.tgt_buttons[key] = btn
         self.set_platform("auto")
 
-        self._label(body, "> paste_url", pady=(18, 6))
+        self._label(body, "◆ TARGET SCROLL LINK", pady=(18, 6))
         self.url_var = tk.StringVar()
         self.url = tk.Entry(body, textvariable=self.url_var, bg=WELL, fg="#ffffff",
                             insertbackground=GRN, relief="flat", bd=0,
@@ -292,23 +292,23 @@ class DinoFetchApp:
         self.url.pack(fill="x", ipady=12, padx=2)
         self.url.bind("<Return>", lambda _e: self.start())
 
-        self._label(body, "> mode", pady=(18, 6))
+        self._label(body, "◆ BREATHING STYLE", pady=(18, 6))
         modes = tk.Frame(body, bg=PANEL)
         modes.pack(fill="x")
         self.mode_buttons = {}
-        for idx, (key, label) in enumerate((("video", "--video"), ("audio", "--audio"), ("photo", "--photo"))):
+        for idx, (key, label) in enumerate((("video", "VIDEO"), ("audio", "AUDIO"), ("photo", "PHOTO"))):
             btn = self._button(modes, label, lambda k=key: self.set_mode(k), font=FONT)
             btn.pack(side="left", fill="x", expand=True,
                      padx=(0 if idx == 0 else 6, 0))
             self.mode_buttons[key] = btn
 
-        self.qlbl = self._label(body, "> video_quality", pady=(18, 6))
+        self.qlbl = self._label(body, "◆ STRIKE RESOLUTION", pady=(18, 6))
         self.quality = ttk.Combobox(body, values=[label for _, label in VIDEO_QUALITIES],
                                     state="readonly", font=FONT, height=8)
         self.quality.current(0)
         self.quality.pack(fill="x", padx=2, pady=(0, 2))
 
-        self.auth_lbl = self._label(body, "> auth / cookies", pady=(14, 6))
+        self.auth_lbl = self._label(body, "◆ KASUGAI CROW · COOKIES", pady=(14, 6))
         self.browser_box = ttk.Combobox(body, values=[label for _, label in BROWSERS],
                                         state="readonly", font=FONT_SM, height=6)
         self.browser_box.current(0)
@@ -323,9 +323,9 @@ class DinoFetchApp:
         self._refresh_cookies_label()
         self.set_mode("video")
 
-        self.go_btn = tk.Button(body, text="$ execute --download", command=self.start,
-                                font=("Consolas", 13, "bold"), bg=GRN, fg="#161618",
-                                activebackground=AMB, activeforeground="#161618",
+        self.go_btn = tk.Button(body, text="TOTAL CONCENTRATION · FETCH", command=self.start,
+                                font=("Consolas", 12, "bold"), bg=AMB_DEEP, fg=TXT,
+                                activebackground=AMB, activeforeground=WELL,
                                 relief="flat", bd=0, highlightthickness=1,
                                 highlightbackground=AMB, cursor="hand2", pady=14)
         self.go_btn.pack(fill="x", pady=(20, 0))
@@ -342,10 +342,10 @@ class DinoFetchApp:
                                  font=FONT_B, width=6, anchor="e")
         self.bar_text.pack(side="left", padx=(10, 0))
 
-        self.status = self._label(body, "awaiting input_", color=DIM, font=FONT, pady=(12, 0))
+        self.status = self._label(body, "Awaiting mission target...", color=DIM, font=FONT, pady=(12, 0))
 
         # ============ RIGHT: activity, save location, library ============
-        self._label(right, "[2] ACTIVITY", color=CYN, font=FONT_B, padx=20, pady=(16, 10))
+        self._label(right, "参  BATTLE LOG", color=CYN, font=FONT_B, padx=20, pady=(16, 10))
         rbody = tk.Frame(right, bg=PANEL)
         rbody.pack(fill="both", expand=True, padx=20, pady=(0, 18))
 
@@ -378,7 +378,7 @@ class DinoFetchApp:
         # library
         lib_head = tk.Frame(rbody, bg=PANEL)
         lib_head.pack(fill="x", pady=(16, 8))
-        self._label(lib_head, "[3] SAVED FILES", color=CYN, font=FONT_B,
+        self._label(lib_head, "弐  DOWNLOADS VAULT", color=CYN, font=FONT_B,
                     pack=False).pack(side="left")
         self._button(lib_head, "[refresh]", self.refresh_library,
                      font=FONT_SM).pack(side="right")
@@ -442,15 +442,15 @@ class DinoFetchApp:
                           fg="#161618" if on else DIM,
                           highlightbackground=GRN if on else LINE)
         if mode == "video":
-            self.qlbl.configure(text="> video_quality")
+            self.qlbl.configure(text="◆ STRIKE RESOLUTION")
             self.quality.configure(values=[label for _, label in VIDEO_QUALITIES])
             self.quality.current(min(self._video_q_idx, len(VIDEO_QUALITIES) - 1))
         elif mode == "photo":
-            self.qlbl.configure(text="> photo_quality")
+            self.qlbl.configure(text="◆ IMAGE CLARITY")
             self.quality.configure(values=[label for _, label in PHOTO_QUALITIES])
             self.quality.current(0)
         else:
-            self.qlbl.configure(text="> bitrate")
+            self.qlbl.configure(text="◆ RESONANCE BITRATE")
             self.quality.configure(values=[label for _, label in QUALITIES])
             self.quality.current(min(self._audio_q_idx, len(QUALITIES) - 1))
 

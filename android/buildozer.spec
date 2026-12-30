@@ -24,7 +24,7 @@ android.numeric_version = 100
 # (str) App icon & dark presplash screen
 icon.filename = static/icons/icon-512.png
 presplash.filename = static/icons/presplash.png
-android.presplash_color = #161618
+android.presplash_color = #0b0e0d
 
 # (list) Application requirements
 #   python3 + flask -> python-for-android picks the `webview` bootstrap.

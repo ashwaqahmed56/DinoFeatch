@@ -15,14 +15,16 @@ _CUSTOM_LOAD_HTML = """<!DOCTYPE html>
   <title>DinoFetch v2.0.1</title>
   <link href="_loading_style.css" rel="stylesheet" type="text/css">
 </head>
-<body style="background:#161618;color:#FFF3E6">
+<body style="background:#0b0e0d;color:#f6f1e7">
   <div class="boot-wrap">
     <div class="card">
-      <img class="logo" src="dinofetch-logo.png" alt="DinoFetch" onerror="this.style.display='none'">
-      <div class="prompt"><span class="led"></span><span>root@dinofetch:~$</span> <b>./dinofetch</b></div>
-      <div class="sub">starting local python + yt-dlp engine...</div>
+      <div class="logo-ring">
+        <img class="logo" src="dinofetch-logo.png" alt="DinoFetch" onerror="this.style.display='none'">
+      </div>
+      <div class="prompt"><span class="led"></span><span>DINOFETCH</span> <b>CORPS v2.0.1</b></div>
+      <div class="sub">total concentration · awakening engine...</div>
       <div class="track"><div class="fill"></div></div>
-      <div class="hint">loading interface</div>
+      <div class="hint">sharpening nichirin blade</div>
     </div>
   </div>
 </body>
@@ -31,45 +33,53 @@ _CUSTOM_LOAD_HTML = """<!DOCTYPE html>
 
 _CUSTOM_LOAD_CSS = """*{box-sizing:border-box;margin:0;padding:0}
 html,body{
-  height:100%;background:#161618;color:#FFF3E6;
-  font-family:Consolas,Menlo,monospace;
+  height:100%;background:#0b0e0d;color:#f6f1e7;
+  font-family:'Segoe UI',system-ui,Consolas,sans-serif;
   background-image:
-    linear-gradient(rgba(245,158,11,.055) 1px,transparent 1px),
-    linear-gradient(90deg,rgba(245,158,11,.055) 1px,transparent 1px);
-  background-size:28px 28px;
+    linear-gradient(45deg,rgba(24,184,138,.07) 25%,transparent 25%),
+    linear-gradient(-45deg,rgba(24,184,138,.07) 25%,transparent 25%),
+    linear-gradient(45deg,transparent 75%,rgba(24,184,138,.07) 75%),
+    linear-gradient(-45deg,transparent 75%,rgba(24,184,138,.07) 75%),
+    radial-gradient(circle at 50% 25%,rgba(201,42,42,.20),transparent 60%);
+  background-size:40px 40px,40px 40px,40px 40px,40px 40px,100% 100%;
+  background-position:0 0,0 20px,20px -20px,-20px 0,0 0;
 }
 .boot-wrap{
   min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
 }
 .card{
-  width:100%;max-width:340px;background:rgba(30,30,34,.96);
-  border:1px solid #3a3228;border-radius:14px;padding:28px 22px;text-align:center;
-  box-shadow:0 0 32px rgba(245,158,11,.12);
+  width:100%;max-width:340px;background:rgba(18,25,22,.96);
+  border:1px solid #23362e;border-top:3px solid #e8590c;border-radius:16px;padding:30px 22px;text-align:center;
+  box-shadow:0 20px 50px rgba(0,0,0,.6),0 0 36px rgba(24,184,138,.14);
+}
+.logo-ring{
+  width:98px;height:98px;border-radius:22px;margin:0 auto 18px;padding:3px;
+  background:linear-gradient(135deg,#18b88a,#f0b429,#c92a2a);
+  box-shadow:0 0 26px rgba(24,184,138,.30);
 }
 .logo{
-  width:92px;height:92px;border-radius:20px;margin:0 auto 18px;display:block;
-  border:1px solid #F59E0B;box-shadow:0 0 22px rgba(245,158,11,.20);
+  width:100%;height:100%;border-radius:19px;display:block;background:#070a09;object-fit:cover;
 }
 .prompt{
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  font-size:14px;color:#F59E0B;font-weight:bold;
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  font-size:15px;color:#18b88a;font-weight:800;letter-spacing:.9px;
 }
-.prompt b{color:#FFF3E6}
+.prompt b{color:#f0b429}
 .led{
-  width:8px;height:8px;border-radius:50%;background:#F59E0B;
-  box-shadow:0 0 8px #F59E0B;animation:pulse 1.2s infinite;
+  width:8px;height:8px;border-radius:50%;background:#18b88a;
+  box-shadow:0 0 10px #18b88a;animation:pulse 1.2s infinite;
 }
-.sub{color:#b8a898;font-size:12px;margin-top:10px}
+.sub{color:#94a39d;font-size:12px;margin-top:10px}
 .track{
-  margin:18px auto 10px;height:6px;width:100%;background:#101012;
-  border:1px solid #3a3228;border-radius:999px;overflow:hidden;
+  margin:18px auto 10px;height:7px;width:100%;background:#070a09;
+  border:1px solid #23362e;border-radius:999px;overflow:hidden;
 }
 .fill{
-  height:100%;width:42%;border-radius:999px;
-  background:linear-gradient(90deg,#D97706,#F59E0B);
-  animation:slide 1.15s ease-in-out infinite;
+  height:100%;width:44%;border-radius:999px;
+  background:linear-gradient(90deg,#c92a2a,#e8590c,#f0b429,#18b88a);
+  animation:slide 1.1s ease-in-out infinite;
 }
-.hint{color:#FFF3E6;font-size:11px;letter-spacing:1px;text-transform:uppercase}
+.hint{color:#f6f1e7;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;opacity:.85}
 @keyframes slide{
   0%{transform:translateX(-110%)}
   100%{transform:translateX(260%)}
@@ -87,10 +97,14 @@ def _patch_styles_xml(dist_dir: str) -> None:
         return
     src = open(styles_path, encoding="utf-8").read()
     if 'name="dinofetch_bg"' in src:
+        if "#0b0e0d" not in src:
+            updated = src.replace("#161618", "#0b0e0d")
+            with open(styles_path, "w", encoding="utf-8") as fh:
+                fh.write(updated)
         return
 
     replacement = (
-        '<color name="dinofetch_bg">#161618</color>\n'
+        '<color name="dinofetch_bg">#0b0e0d</color>\n'
         '    <style name="KivySupportCutout" parent="@android:style/Theme.NoTitleBar">\n'
         '        <item name="android:windowNoTitle">true</item>\n'
         '        <item name="android:windowBackground">@color/dinofetch_bg</item>\n'
@@ -124,17 +138,24 @@ def _patch_python_activity(dist_dir: str) -> None:
     if not os.path.isfile(java_path):
         return
     src = open(java_path, encoding="utf-8").read()
+    if "DINOFETCH_SYSTEM_BARS_V4" in src:
+        return
     if "DINOFETCH_SYSTEM_BARS_V3" in src:
+        updated = src.replace("DINOFETCH_SYSTEM_BARS_V3", "DINOFETCH_SYSTEM_BARS_V4").replace(
+            "0xFF161618", "0xFF0B0E0D"
+        )
+        with open(java_path, "w", encoding="utf-8") as fh:
+            fh.write(updated)
         return
 
     # Window dark background before showLoadingScreen(), and system bar setup ONLY AFTER
     # showLoadingScreen() (which calls setContentView) so getInsetsController() never NPEs.
     window_setup = (
-        "        /* DINOFETCH_NO_WHITE_FLASH DINOFETCH_SYSTEM_BARS_V3 */\n"
+        "        /* DINOFETCH_NO_WHITE_FLASH DINOFETCH_SYSTEM_BARS_V4 */\n"
         "        try {\n"
         "            final android.view.Window dfPreWin = getWindow();\n"
         "            if (dfPreWin != null) {\n"
-        "                dfPreWin.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF161618));\n"
+        "                dfPreWin.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0B0E0D));\n"
         "            }\n"
         "        } catch (Throwable ignored) {}\n"
         "        this.showLoadingScreen();\n"
@@ -147,8 +168,8 @@ def _patch_python_activity(dist_dir: str) -> None:
         "                    | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION\n"
         "                    | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN\n"
         "                );\n"
-        "                dfWin.setStatusBarColor(0xFF161618);\n"
-        "                dfWin.setNavigationBarColor(0xFF161618);\n"
+        "                dfWin.setStatusBarColor(0xFF0B0E0D);\n"
+        "                dfWin.setNavigationBarColor(0xFF0B0E0D);\n"
         "                if (android.os.Build.VERSION.SDK_INT >= 29) {\n"
         "                    dfWin.setNavigationBarContrastEnforced(false);\n"
         "                }\n"
@@ -231,11 +252,11 @@ def _patch_python_activity(dist_dir: str) -> None:
     else:
         src = src.replace("        this.showLoadingScreen();\n", window_setup, 1)
 
-    if "mWebView.setBackgroundColor(0xFF161618);" not in src:
+    if "mWebView.setBackgroundColor(0xFF0B0E0D);" not in src:
         src = src.replace(
             "            mWebView = new WebView(PythonActivity.mActivity);\n",
             "            mWebView = new WebView(PythonActivity.mActivity);\n"
-            "            mWebView.setBackgroundColor(0xFF161618);\n",
+            "            mWebView.setBackgroundColor(0xFF0B0E0D);\n",
             1,
         )
 
@@ -251,7 +272,7 @@ def _patch_python_activity(dist_dir: str) -> None:
             "                        @Override\n"
             "                        public void onPageFinished(WebView view, String url) {\n"
             "                            CookieManager.getInstance().flush();\n"
-            "                            view.setBackgroundColor(0xFF161618);\n"
+            "                            view.setBackgroundColor(0xFF0B0E0D);\n"
             "                            if (url != null && (url.contains(\"_load.html\") || url.startsWith(\"http://127.0.0.1\"))) {\n"
             "                                view.postDelayed(new Runnable() {\n"
             "                                    @Override\n"
@@ -268,7 +289,7 @@ def _patch_python_activity(dist_dir: str) -> None:
 
     new_layout_block = (
         "            mLayout = new android.widget.FrameLayout(PythonActivity.mActivity);\n"
-        "            mLayout.setBackgroundColor(0xFF161618);\n"
+        "            mLayout.setBackgroundColor(0xFF0B0E0D);\n"
         "            mLayout.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {\n"
         "                @Override\n"
         "                public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets insets) {\n"

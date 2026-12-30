@@ -671,25 +671,25 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     css = (dist_dir / "src" / "main" / "assets" / "_loading_style.css").read_text(encoding="utf-8")
     patched_java = java_file.read_text(encoding="utf-8")
     patched_strings = strings_file.read_text(encoding="utf-8")
-    assert "root@dinofetch:~$" in html
-    assert "#161618" in css
-    assert "#F59E0B" in css
-    assert "#FFF3E6" in css
+    assert "DINOFETCH" in html
+    assert "#0b0e0d" in css
+    assert "#18b88a" in css
+    assert "#f0b429" in css
     assert patched_strings.count('name="dinofetch_bg"') == 1
-    assert "#161618" in patched_strings
+    assert "#0b0e0d" in patched_strings
     assert 'windowTranslucentNavigation">false<' in patched_strings
     assert 'windowTranslucentStatus">false<' in patched_strings
     assert 'windowFullscreen">false<' in patched_strings
-    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V3") == 1
+    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V4") == 1
     # Must call showLoadingScreen() (which sets content view) BEFORE touching getInsetsController()
     assert patched_java.index("this.showLoadingScreen();") < patched_java.index("getInsetsController()")
     assert "setFitsSystemWindows(true)" not in patched_java
     assert "WindowInsets.CONSUMED" in patched_java
     assert "android.widget.FrameLayout(PythonActivity.mActivity)" in patched_java
-    assert "setNavigationBarColor(0xFF161618)" in patched_java
+    assert "setNavigationBarColor(0xFF0B0E0D)" in patched_java
     assert "setNavigationBarContrastEnforced(false)" in patched_java
     assert "OnApplyWindowInsetsListener" in patched_java
-    assert "mWebView.setBackgroundColor(0xFF161618)" in patched_java
+    assert "mWebView.setBackgroundColor(0xFF0B0E0D)" in patched_java
     assert "removeLoadingScreen()" in patched_java
     assert (dist_dir / "webview_includes" / "dinofetch-logo.png").is_file()
 
@@ -809,13 +809,13 @@ def test_p4a_hook_upgrades_cached_no_white_flash(tmp_path):
         os.chdir(old_cwd)
 
     patched_java = java_file.read_text(encoding="utf-8")
-    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V3") == 1
+    assert patched_java.count("DINOFETCH_SYSTEM_BARS_V4") == 1
     assert "DINOFETCH_SYSTEM_BARS_V2" not in patched_java
     assert patched_java.index("this.showLoadingScreen();") < patched_java.index("getInsetsController()")
     assert "setFitsSystemWindows(true)" not in patched_java
     assert "WindowInsets.CONSUMED" in patched_java
     assert "android.widget.FrameLayout(PythonActivity.mActivity)" in patched_java
-    assert "setNavigationBarColor(0xFF161618)" in patched_java
+    assert "setNavigationBarColor(0xFF0B0E0D)" in patched_java
     assert "setNavigationBarContrastEnforced(false)" in patched_java
     assert "OnApplyWindowInsetsListener" in patched_java
 
@@ -869,9 +869,9 @@ def test_gui_open_item_tracking(tmp_path):
             app = gui.DinoFetchApp(root)
             app.set_mode("audio")
             app.set_mode("photo")
-            assert app.qlbl.cget("text") == "> photo_quality"
+            assert app.qlbl.cget("text") == "◆ IMAGE CLARITY"
             app.set_mode("video")
-            assert app.qlbl.cget("text") == "> video_quality"
+            assert app.qlbl.cget("text") == "◆ STRIKE RESOLUTION"
             idx = next(i for i, (_p, n) in enumerate(app._lib_items) if n == "reel_test.mp4")
             app.library.selection_clear(0, "end")
             app.library.selection_set(idx)
@@ -1245,12 +1245,14 @@ def test_cookies_pick_service_loopback_fallback(tmp_path):
 def test_ui_footer_and_no_clutter():
     html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
     assert "Developed by Ashwaq Ahmed" in html
-    assert "[2] DOWNLOADS" in html
-    assert "#161618" in html
-    assert "#F59E0B" in html
-    assert "#FFF3E6" in html
-    assert "Highest available (4K / Max)" in html
-    assert "2160p // 4K UHD" in html
+    assert "DOWNLOADS VAULT" in html
+    assert "#0b0e0d" in html
+    assert "#18b88a" in html
+    assert "#c92a2a" in html
+    assert "Hashira Max" in html
+    assert "2160p" in html
+    assert "bg-grid-3d" in html
+    assert "fxCanvas" in html
     assert "build #" not in html
     assert "notebox" not in html
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.svg"))
@@ -1312,7 +1314,7 @@ def test_video_quality_selection_and_highest_default(tmp_path):
 
 def test_photo_carousel_and_auto_fallback(tmp_path):
     html = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
-    assert "--photo" in html
+    assert 'id="bPhoto"' in html
     assert "PHOTO_QUALITIES" in html
     assert android_storage._MIME_TYPES[".jpg"] == "image/jpeg"
     assert android_storage._MIME_TYPES[".webp"] == "image/webp"
