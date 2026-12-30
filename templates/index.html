@@ -15,7 +15,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <style>
-:root{
+:root, html[data-theme="tanjiro"]{
   --bg:#0b0e0d;
   --panel:#121916;
   --panel2:#18221e;
@@ -23,104 +23,136 @@
   --line:#23362e;
   --line-hi:#2f4c40;
   --jade:#18b88a;
+  --jade-dark:#065f46;
   --jade-soft:rgba(24,184,138,.14);
   --jade-glow:rgba(24,184,138,.28);
   --crimson:#c92a2a;
   --flame:#e8590c;
   --gold:#f0b429;
   --gold-soft:rgba(240,180,41,.14);
-  --wisteria:#a78bfa;
+  --cta-lip:#7a1616;
+  --cta-grad:linear-gradient(125deg,#c92a2a 0%,#e8590c 55%,#f0b429 100%);
+  --active-grad:linear-gradient(135deg,#10b981,#34d399);
+  --active-ink:#070a09;
+  --pattern-col:rgba(24,184,138,.055);
+  --aura-top:rgba(201,42,42,.18);
+  --aura-side:rgba(24,184,138,.10);
   --txt:#f6f1e7;
   --dim:#94a39d;
   --red:#ff6b6b;
   --mono:ui-monospace,Consolas,'Cascadia Code','JetBrains Mono',Menlo,monospace;
   --sans:'Segoe UI',system-ui,-apple-system,'Noto Sans',Roboto,sans-serif;
 }
+html[data-theme="zenitsu"]{
+  --bg:#0c0b12;
+  --panel:#15131f;
+  --panel2:#1f1c2e;
+  --well:#08070d;
+  --line:#36304c;
+  --line-hi:#4d456b;
+  --jade:#facc15;
+  --jade-dark:#854d0e;
+  --jade-soft:rgba(250,204,21,.15);
+  --jade-glow:rgba(250,204,21,.28);
+  --crimson:#d97706;
+  --flame:#f59e0b;
+  --gold:#fde047;
+  --gold-soft:rgba(253,224,71,.15);
+  --cta-lip:#78350f;
+  --cta-grad:linear-gradient(125deg,#d97706 0%,#f59e0b 52%,#fef08a 100%);
+  --active-grad:linear-gradient(135deg,#eab308,#fde047);
+  --active-ink:#0c0b12;
+  --pattern-col:rgba(250,204,21,.06);
+  --aura-top:rgba(250,204,21,.18);
+  --aura-side:rgba(245,158,11,.11);
+  --txt:#fefce8;
+  --dim:#b5aec9;
+  --red:#ff7b7b;
+}
+html[data-theme="nezuko"]{
+  --bg:#120a10;
+  --panel:#1c1118;
+  --panel2:#281922;
+  --well:#0a0509;
+  --line:#442737;
+  --line-hi:#5d354c;
+  --jade:#f472b6;
+  --jade-dark:#9d174d;
+  --jade-soft:rgba(244,114,182,.15);
+  --jade-glow:rgba(244,114,182,.30);
+  --crimson:#be123c;
+  --flame:#e11d48;
+  --gold:#34d399;
+  --gold-soft:rgba(52,211,153,.14);
+  --cta-lip:#6c0f28;
+  --cta-grad:linear-gradient(125deg,#be123c 0%,#e11d48 52%,#f472b6 100%);
+  --active-grad:linear-gradient(135deg,#34d399,#6ee7b7);
+  --active-ink:#052e16;
+  --pattern-col:rgba(244,114,182,.06);
+  --aura-top:rgba(225,29,72,.20);
+  --aura-side:rgba(52,211,153,.10);
+  --txt:#fff1f5;
+  --dim:#c2a4b4;
+  --red:#ff7b8b;
+}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html{background:var(--bg);scroll-behavior:smooth}
+html{background:var(--bg)}
+/* Hide scrollbars cleanly across browser & Android WebView */
+html,body,.pllist,.logbox,textarea{
+  scrollbar-width:none;
+  -ms-overflow-style:none;
+}
+html::-webkit-scrollbar,body::-webkit-scrollbar,
+.pllist::-webkit-scrollbar,.logbox::-webkit-scrollbar,
+textarea::-webkit-scrollbar{
+  display:none;width:0;height:0;
+}
 body{
   background-color:var(--bg);
+  background-image:
+    repeating-linear-gradient(45deg, var(--pattern-col) 0, var(--pattern-col) 2px, transparent 2px, transparent 26px),
+    repeating-linear-gradient(-45deg, var(--pattern-col) 0, var(--pattern-col) 2px, transparent 2px, transparent 26px);
   color:var(--txt);
   font-family:var(--sans);
   min-height:100vh;
   font-size:14px;
   padding-bottom:42px;
+  overflow-x:hidden;
+}
+html[data-theme="zenitsu"] body{
+  background-image:
+    repeating-linear-gradient(125deg, transparent 0, transparent 28px, var(--pattern-col) 28px, var(--pattern-col) 30px);
+}
+html[data-theme="nezuko"] body{
+  background-image:
+    repeating-linear-gradient(60deg, transparent 0, transparent 26px, var(--pattern-col) 26px, var(--pattern-col) 27px),
+    repeating-linear-gradient(-60deg, transparent 0, transparent 26px, var(--pattern-col) 26px, var(--pattern-col) 27px);
 }
 
-/* 3D Animated Demon Slayer Scene (fixed behind content, never breaks sticky header) */
+/* Desktop-only ambient layer (disabled on mobile/touch to prevent WebView scroll glitch) */
 .bg-scene{
   position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
-  background:
-    radial-gradient(ellipse 80% 42% at 50% -6%, rgba(201,42,42,.22), transparent 62%),
-    radial-gradient(ellipse 65% 40% at 15% 28%, rgba(24,184,138,.12), transparent 60%),
-    radial-gradient(ellipse 55% 36% at 88% 72%, rgba(240,180,41,.10), transparent 62%),
-    var(--bg);
-}
-.bg-grid-3d{
-  position:absolute;left:-35%;right:-35%;bottom:-20%;height:78%;
-  transform-origin:center bottom;
-  transform:perspective(560px) rotateX(62deg);
-  background-image:
-    linear-gradient(45deg, rgba(24,184,138,.11) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(24,184,138,.11) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(24,184,138,.11) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(24,184,138,.11) 75%);
-  background-size:64px 64px;
-  background-position:0 0, 0 32px, 32px -32px, -32px 0;
-  opacity:.55;
-  -webkit-mask-image:linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.45) 45%, transparent 100%);
-  mask-image:linear-gradient(to top, rgba(0,0,0,.95) 0%, rgba(0,0,0,.45) 45%, transparent 100%);
-  animation:ichimatsuDrift 18s linear infinite;
-  will-change:background-position;
-}
-@keyframes ichimatsuDrift{
-  from{background-position:0 0, 0 32px, 32px -32px, -32px 0}
-  to{background-position:0 64px, 0 96px, 32px 32px, -32px 64px}
-}
-.bg-ring{
-  position:absolute;left:50%;top:18%;width:420px;height:420px;
-  margin-left:-210px;margin-top:-210px;border-radius:50%;
-  border:1px solid rgba(240,180,41,.10);
-  box-shadow:inset 0 0 60px rgba(201,42,42,.08), 0 0 80px rgba(24,184,138,.08);
-  animation:auraBreath 7s ease-in-out infinite;
-  will-change:transform, opacity;
-}
-.bg-ring.r2{
-  width:620px;height:620px;margin-left:-310px;margin-top:-310px;
-  border-color:rgba(24,184,138,.08);
-  border-style:dashed;
-  animation:auraSpin 48s linear infinite;
-}
-@keyframes auraBreath{
-  0%,100%{transform:scale(.94);opacity:.55}
-  50%{transform:scale(1.06);opacity:.95}
-}
-@keyframes auraSpin{
-  from{transform:rotate(0deg)}
-  to{transform:rotate(360deg)}
+  background:radial-gradient(ellipse 80% 40% at 50% -6%, var(--aura-top), transparent 60%);
 }
 #fxCanvas{
   position:absolute;inset:0;width:100%;height:100%;display:block;
 }
-body.is-busy .bg-scene .bg-ring{
-  animation-duration:2.6s;
-  border-color:rgba(232,89,12,.28);
-  box-shadow:inset 0 0 90px rgba(232,89,12,.18), 0 0 100px rgba(240,180,41,.14);
+@media (hover: none), (pointer: coarse), (max-width: 768px){
+  .bg-scene,#fxCanvas{display:none !important}
 }
-body.is-busy .bg-grid-3d{animation-duration:7s;opacity:.75}
 
-/* Sticky Nichirin Command Bar */
+/* Sticky Nichirin Command Bar (fully opaque to avoid Android WebView bleed/flicker) */
 .topbar{
   position:sticky;top:0;z-index:50;
-  background:rgba(11,14,13,.96);
-  border-bottom:1px solid rgba(24,184,138,.32);
-  box-shadow:0 6px 24px rgba(0,0,0,.55);
+  background:var(--bg);
+  border-bottom:1px solid var(--line-hi);
   padding:10px 14px;
+  contain:layout style;
 }
 .topbar::after{
   content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;
   background:linear-gradient(90deg,var(--jade) 0%,var(--gold) 50%,var(--crimson) 100%);
-  opacity:.85;
+  opacity:.9;
 }
 .boot{
   max-width:640px;margin:0 auto;
@@ -130,15 +162,21 @@ body.is-busy .bg-grid-3d{animation-duration:7s;opacity:.75}
 .crest-frame{
   width:38px;height:38px;border-radius:10px;flex-shrink:0;padding:2px;
   background:linear-gradient(135deg,var(--jade),var(--gold),var(--crimson));
-  background-size:200% 200%;
-  box-shadow:0 0 16px rgba(24,184,138,.32), 0 4px 10px rgba(0,0,0,.45);
+  box-shadow:0 3px 10px rgba(0,0,0,.42);
   display:flex;align-items:center;justify-content:center;
-  animation:crestGlow 4.5s ease-in-out infinite;
 }
-@keyframes crestGlow{
-  0%,100%{background-position:0% 50%;box-shadow:0 0 12px rgba(24,184,138,.28), 0 4px 10px rgba(0,0,0,.45)}
-  50%{background-position:100% 50%;box-shadow:0 0 18px rgba(240,180,41,.38), 0 4px 12px rgba(0,0,0,.5)}
+/* Compact 3-theme pills */
+.theme-sw{display:flex;gap:5px;align-items:center}
+.th-btn{
+  font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.2px;
+  padding:3px 7px;border-radius:999px;cursor:pointer;
+  background:var(--well);color:var(--dim);border:1px solid var(--line);
+  transition:border-color .15s,color .15s,background .15s;
 }
+.th-btn.on{color:var(--active-ink);background:var(--active-grad);border-color:transparent}
+.th-btn[data-th="tanjiro"].on{color:#052e16}
+.th-btn[data-th="zenitsu"].on{color:#0c0b12}
+.th-btn[data-th="nezuko"].on{color:#052e16}
 .brand-ico{width:100%;height:100%;border-radius:8px;background:var(--well);display:block;object-fit:cover}
 .brand-meta{min-width:0}
 .brand-title{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
@@ -165,59 +203,46 @@ body.is-busy .bg-grid-3d{animation-duration:7s;opacity:.75}
 }
 .led{
   width:7px;height:7px;border-radius:50%;background:var(--jade);
-  box-shadow:0 0 8px var(--jade);animation:pulse 1.8s ease-in-out infinite;
+  animation:pulse 2.2s ease-in-out infinite;
 }
-@keyframes pulse{50%{opacity:.35;transform:scale(.85)}}
+@keyframes pulse{50%{opacity:.4}}
 
-/* Main scroll container */
+/* Main scroll container (no perspective on scrolling wrapper for clean mobile tiles) */
 .wrap{
   position:relative;z-index:1;
-  max-width:640px;margin:0 auto;padding:14px 14px 0;overflow-x:hidden;
-  perspective:1000px;
+  max-width:640px;margin:0 auto;padding:14px 14px 0;
 }
 
-/* 3D Layered Corps Scroll Cards */
+/* Layered Corps Scroll Cards */
 .sec{
   border:1px solid var(--line);
-  background:linear-gradient(180deg, rgba(22,31,27,.94), rgba(14,20,17,.96));
+  background:var(--panel);
   border-radius:14px;
   margin-top:14px;
   overflow:hidden;
-  box-shadow:
-    0 14px 32px rgba(0,0,0,.48),
-    0 2px 0 rgba(255,255,255,.04) inset,
-    0 -1px 0 rgba(0,0,0,.45) inset;
-  transform-style:preserve-3d;
-  animation:cardRise .55s cubic-bezier(.22,1,.36,1) backwards;
-  transition:transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+  box-shadow:0 4px 0 rgba(0,0,0,.32);
 }
-.sec:nth-child(2){animation-delay:.06s}
-.sec:nth-child(3){animation-delay:.11s}
-.sec:nth-child(4){animation-delay:.16s}
-.sec:nth-child(5){animation-delay:.21s}
+@media (hover: hover) and (pointer: fine){
+  .sec{
+    box-shadow:0 8px 20px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.04);
+    animation:cardRise .3s ease-out backwards;
+  }
+  .sec:nth-child(2){animation-delay:.04s}
+  .sec:nth-child(3){animation-delay:.08s}
+  .sec:nth-child(4){animation-delay:.12s}
+}
 @keyframes cardRise{
-  from{opacity:0;transform:perspective(900px) translate3d(0,18px,-26px) rotateX(4deg)}
-  to{opacity:1;transform:perspective(900px) translate3d(0,0,0) rotateX(0deg)}
+  from{opacity:0;transform:translate3d(0,8px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
 }
 .sec:first-child{margin-top:0}
 .sec.hero{
-  border-color:rgba(24,184,138,.42);
+  border-color:var(--line-hi);
   position:relative;
-  box-shadow:
-    0 18px 40px rgba(0,0,0,.55),
-    0 0 26px rgba(24,184,138,.08),
-    0 1px 0 rgba(255,255,255,.07) inset;
-  will-change:transform;
 }
 .sec.hero::before{
   content:'';display:block;height:3px;width:100%;
-  background:linear-gradient(90deg,var(--crimson),var(--flame),var(--gold),var(--jade),var(--crimson));
-  background-size:220% 100%;
-  animation:bladeFlow 5.5s linear infinite;
-}
-@keyframes bladeFlow{
-  from{background-position:0% 0%}
-  to{background-position:220% 0%}
+  background:linear-gradient(90deg,var(--crimson),var(--flame),var(--gold),var(--jade));
 }
 .sec-h{
   padding:11px 14px;
@@ -240,9 +265,11 @@ body.is-busy .bg-grid-3d{animation-duration:7s;opacity:.75}
   cursor:pointer;color:var(--jade);font-weight:700;
   background:rgba(24,184,138,.08);border:1px solid rgba(24,184,138,.3);
   border-radius:6px;padding:4px 9px;font-family:var(--mono);font-size:10.5px;
-  transition:.15s;
+  transition:background-color .15s,color .15s;
 }
-.sec-h .act:hover{background:var(--jade);color:var(--well)}
+@media (hover: hover) and (pointer: fine){
+  .sec-h .act:hover{background:var(--jade);color:var(--well)}
+}
 .sec-b{padding:14px}
 
 /* Section labels */
@@ -267,12 +294,14 @@ body.is-busy .bg-grid-3d{animation-duration:7s;opacity:.75}
   padding:10px 8px;
   text-align:center;
   cursor:pointer;
-  box-shadow:0 3px 0 rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05);
-  transition:border-color .15s, background .15s, transform .12s, box-shadow .12s;
+  box-shadow:0 3px 0 rgba(0,0,0,.55);
+  transition:border-color .12s, background-color .12s;
   user-select:none;
 }
-.tgt:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.6)}
-.tgt:hover{border-color:var(--jade);transform:translateY(-1px)}
+.tgt:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.55)}
+@media (hover: hover) and (pointer: fine){
+  .tgt:hover{border-color:var(--jade);transform:translateY(-1px)}
+}
 .tgt .id{
   display:block;font-family:var(--mono);font-size:9.5px;font-weight:700;
   color:var(--dim);letter-spacing:.5px;
@@ -338,22 +367,24 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
   text-transform:uppercase;
   cursor:pointer;
   white-space:nowrap;
-  transition:.15s;
+  transition:border-color .12s,color .12s,background-color .12s;
 }
-.mini-btn:hover{border-color:var(--gold);color:var(--gold)}
+@media (hover: hover) and (pointer: fine){
+  .mini-btn:hover{border-color:var(--gold);color:var(--gold)}
+  .mini-btn.danger:hover{background:var(--crimson);color:var(--txt)}
+  .mini-btn.ok:hover{background:var(--jade);color:var(--well)}
+  .scan-btn:hover{background:var(--gold);color:var(--well)}
+}
 .mini-btn:active{transform:scale(.97)}
 .mini-btn:disabled{opacity:.5;cursor:wait}
 .mini-btn.danger{color:var(--red);border-color:rgba(255,107,107,.45);background:rgba(201,42,42,.10)}
-.mini-btn.danger:hover{background:var(--crimson);color:var(--txt)}
 .mini-btn.ok{color:var(--jade);border-color:rgba(24,184,138,.48);background:var(--jade-soft)}
-.mini-btn.ok:hover{background:var(--jade);color:var(--well)}
 .scan-btn{
   background:linear-gradient(180deg,rgba(240,180,41,.14),rgba(18,25,22,.96));
   border-color:rgba(240,180,41,.48);
   color:var(--gold);
   display:inline-flex;align-items:center;gap:5px;
 }
-.scan-btn:hover{background:var(--gold);color:var(--well)}
 
 /* Breathing Style Mode Selector (3 columns) */
 .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -369,66 +400,65 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
   letter-spacing:.4px;
   cursor:pointer;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  box-shadow:0 3px 0 rgba(0,0,0,.58), inset 0 1px 0 rgba(255,255,255,.04);
-  transition:.14s;
+  box-shadow:0 3px 0 rgba(0,0,0,.55);
+  transition:border-color .12s,color .12s,background-color .12s;
 }
-.seg button svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .16s}
+.seg button svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .seg button .sub{font-family:var(--mono);font-size:9px;font-weight:600;opacity:.72;letter-spacing:.3px;text-transform:uppercase}
-.seg button:hover{border-color:var(--line-hi);color:var(--txt);transform:translateY(-1px)}
-.seg button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.6)}
-.seg button.on{
-  color:var(--well);
-  background:linear-gradient(135deg,#10b981,#34d399,#6ee7b7);
-  border-color:#a7f3d0;
-  box-shadow:0 4px 0 #065f46, 0 8px 20px rgba(24,184,138,.34), inset 0 1px 0 rgba(255,255,255,.45);
+@media (hover: hover) and (pointer: fine){
+  .seg button:hover{border-color:var(--line-hi);color:var(--txt);transform:translateY(-1px)}
 }
-.seg button.on svg{transform:scale(1.1)}
-.seg button.on .sub{color:#052e16;opacity:.85}
+.seg button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.55)}
+.seg button.on{
+  color:var(--active-ink);
+  background:var(--active-grad);
+  border-color:rgba(255,255,255,.45);
+  box-shadow:0 3px 0 var(--jade-dark);
+}
+.seg button.on .sub{color:var(--active-ink);opacity:.82}
 
-/* Hero Hinokami Kagura 3D CTA Button */
+/* Hero CTA Button (Theme-Adaptive 3D lip, zero mobile sheen flicker) */
 .exec{
   margin-top:16px;width:100%;
   position:relative;overflow:hidden;
   font-family:var(--sans);font-size:14px;font-weight:900;
   letter-spacing:1.1px;text-transform:uppercase;
   cursor:pointer;
-  color:var(--txt);
-  background:linear-gradient(125deg,var(--crimson) 0%,var(--flame) 55%,var(--gold) 100%);
-  border:1px solid rgba(255,232,179,.65);
+  color:#fff;
+  text-shadow:0 1px 2px rgba(0,0,0,.35);
+  background:var(--cta-grad);
+  border:1px solid rgba(255,238,200,.5);
   border-radius:12px;
   padding:15px 16px;
-  box-shadow:
-    0 5px 0 #7a1616,
-    0 10px 26px rgba(232,89,12,.38),
-    inset 0 1px 0 rgba(255,255,255,.35);
+  box-shadow:0 4px 0 var(--cta-lip);
   display:flex;align-items:center;justify-content:center;gap:8px;
-  transition:transform .12s, filter .15s, box-shadow .15s;
-  animation:flamePulse 3.6s ease-in-out infinite;
+  transition:transform .08s, filter .12s;
 }
-@keyframes flamePulse{
-  0%,100%{box-shadow:0 5px 0 #7a1616, 0 10px 22px rgba(232,89,12,.32), inset 0 1px 0 rgba(255,255,255,.35)}
-  50%{box-shadow:0 5px 0 #7a1616, 0 12px 32px rgba(240,180,41,.46), inset 0 1px 0 rgba(255,255,255,.45)}
+html[data-theme="zenitsu"] .exec{color:#1b1202;text-shadow:none}
+@media (hover: hover) and (pointer: fine){
+  .exec{box-shadow:0 4px 0 var(--cta-lip), 0 8px 18px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.28)}
+  .exec::before{
+    content:'';position:absolute;top:0;left:-65%;width:35%;height:100%;
+    background:linear-gradient(110deg,transparent,rgba(255,255,255,.25),transparent);
+    transform:skewX(-22deg);
+    transition:left .45s ease;
+  }
+  .exec:hover:not(:disabled)::before{left:135%}
+  .exec:hover:not(:disabled){filter:brightness(1.05)}
 }
-.exec::before{
-  content:'';position:absolute;top:0;left:-60%;width:38%;height:100%;
-  background:linear-gradient(110deg,transparent,rgba(255,255,255,.28),transparent);
-  transform:skewX(-22deg);
-  animation:katanaSheen 4.4s ease-in-out infinite;
-}
-@keyframes katanaSheen{
-  0%,62%{left:-60%}
-  100%{left:140%}
-}
-.exec:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
 .exec:active:not(:disabled){
   transform:translateY(3px);
-  box-shadow:0 2px 0 #7a1616, 0 4px 12px rgba(232,89,12,.32), inset 0 1px 0 rgba(255,255,255,.25);
+  box-shadow:0 1px 0 var(--cta-lip);
 }
-.exec:disabled{opacity:.6;cursor:wait;filter:grayscale(.2);animation:none}
+.exec:disabled{opacity:.6;cursor:wait}
 .exec svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
+@media (hover: none), (pointer: coarse), (max-width: 768px){
+  .led,footer .cur{animation:none !important}
+  .tgt.on{box-shadow:inset 0 0 0 1px rgba(24,184,138,.28)}
+}
 @media (prefers-reduced-motion: reduce){
-  .bg-grid-3d,.bg-ring,.crest-frame,.sec,.sec.hero::before,.exec,.exec::before,.led{animation:none !important}
+  .sec,.led,footer .cur{animation:none !important}
   .sec{opacity:1 !important;transform:none !important}
 }
 
@@ -459,7 +489,7 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
 }
 .plbtns button:hover{background:var(--jade);color:var(--well)}
 .pllist{
-  max-height:260px;overflow-y:auto;
+  max-height:260px;overflow-y:auto;overscroll-behavior-y:contain;
   border:1px solid var(--line);border-radius:10px;background:var(--well);padding:6px;
 }
 .plrow{
@@ -529,7 +559,8 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
 /* Battle Log */
 .logbox{
   background:var(--well);border:1px solid var(--line);border-radius:10px;padding:10px 11px;
-  max-height:220px;overflow-y:auto;font-family:var(--mono);font-size:11px;line-height:1.58;color:var(--txt);
+  max-height:220px;overflow-y:auto;overscroll-behavior-y:contain;
+  font-family:var(--mono);font-size:11px;line-height:1.58;color:var(--txt);
 }
 .logline{white-space:pre-wrap;word-break:break-word;padding:1px 0}
 .logline.err{color:var(--red)}
@@ -549,7 +580,7 @@ footer .cur{
   background:var(--panel2);border:1px solid var(--line-hi);color:var(--txt);
   border-radius:8px;padding:7px 14px;font-family:var(--sans);
   font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
-  cursor:pointer;margin-top:10px;transition:.15s;
+  cursor:pointer;margin-top:10px;transition:border-color .15s,color .15s;
 }
 .upd-btn:hover{border-color:var(--jade);color:var(--jade)}
 .upd-install{
@@ -563,9 +594,6 @@ footer .cur{
 </head>
 <body style="background:#0b0e0d;color:#f6f1e7">
 <div class="bg-scene" aria-hidden="true">
-  <div class="bg-grid-3d"></div>
-  <div class="bg-ring"></div>
-  <div class="bg-ring r2"></div>
   <canvas id="fxCanvas"></canvas>
 </div>
 <header class="topbar" id="topbar">
@@ -577,7 +605,7 @@ footer .cur{
       <div class="brand-meta">
         <div class="brand-title">
           <span class="app-name">DinoFetch</span>
-          <span class="rank-tag">鬼殺隊 v2.0.1</span>
+          <span class="rank-tag" id="rankTag">鬼殺隊 v2.0.1</span>
         </div>
         <div class="ver" id="sysinfo">ffmpeg <b>ready</b> · out <b>mp4|mp3|jpg</b></div>
       </div>
@@ -591,6 +619,11 @@ footer .cur{
   <div class="sec hero">
     <div class="sec-h">
       <span class="sec-title"><span class="kanji">壱</span> Select Realm</span>
+      <div class="theme-sw" role="group" aria-label="Theme">
+        <button type="button" class="th-btn on" data-th="tanjiro">Tanjiro</button>
+        <button type="button" class="th-btn" data-th="zenitsu">Zenitsu</button>
+        <button type="button" class="th-btn" data-th="nezuko">Nezuko</button>
+      </div>
     </div>
     <div class="sec-b">
       <div class="targets">
@@ -917,7 +950,7 @@ document.getElementById('btnClearCookies').onclick=async()=>{
   await refreshCookiesStatus();
 };
 
-function addLog(text, kind){
+function addLog(text, kind, skipScroll){
   const div=document.createElement('div');
   const lower=String(text||'').toLowerCase();
   let cls=kind||'';
@@ -930,7 +963,7 @@ function addLog(text, kind){
   div.textContent=text;
   logBox.appendChild(div);
   while(logBox.children.length>250) logBox.removeChild(logBox.firstChild);
-  logBox.scrollTop=logBox.scrollHeight;
+  if(!skipScroll)logBox.scrollTop=logBox.scrollHeight;
 }
 
 document.getElementById('clearLogs').onclick=()=>{logBox.textContent='';};
@@ -1127,7 +1160,8 @@ function poll(id){
       }
       pollFailures=0;
       if(Array.isArray(j.logs)&&j.logs.length){
-        j.logs.forEach(line=>addLog(line));
+        j.logs.forEach(line=>addLog(line,'',true));
+        logBox.scrollTop=logBox.scrollHeight;
         logOffset=j.log_count||logOffset+j.logs.length;
       }
       const p=j.progress||0;
@@ -1358,7 +1392,8 @@ chkUpdateBtn.onclick=async()=>{
         if(!sr.ok)throw new Error(sj.error||('HTTP '+sr.status));
         updFails=0;
         if(Array.isArray(sj.logs)&&sj.logs.length){
-          sj.logs.forEach(line=>addLog(line));
+          sj.logs.forEach(line=>addLog(line,'',true));
+          logBox.scrollTop=logBox.scrollHeight;
           updOffset=sj.log_count||updOffset+sj.logs.length;
         }
         if(sj.status==='downloading'||sj.status==='starting'){
@@ -1410,6 +1445,7 @@ async function init(){
     if(r.ok){
       const info=await r.json();
       isAndroid=Boolean(info.android);
+      if(isAndroid&&stopMotionFX){stopMotionFX();stopMotionFX=null;}
       btnPickCookies.style.display=isAndroid?'inline-block':'none';
       btnUploadCookies.style.display=isAndroid?'none':'inline-block';
 
@@ -1440,93 +1476,120 @@ document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible'){loadLib();}
 });
 
+const THEME_META={
+  tanjiro:{
+    bg:'#0b0e0d',
+    badge:'鬼殺隊 v2.0.1',
+    colors:['rgba(245,159,0,','rgba(232,89,12,','rgba(24,184,138,']
+  },
+  zenitsu:{
+    bg:'#0c0b12',
+    badge:'雷の呼吸 v2.0.1',
+    colors:['rgba(250,204,21,','rgba(253,224,71,','rgba(245,158,11,']
+  },
+  nezuko:{
+    bg:'#120a10',
+    badge:'爆血 v2.0.1',
+    colors:['rgba(244,114,182,','rgba(225,29,72,','rgba(52,211,153,']
+  }
+};
+let activeTheme='tanjiro';
+function applyTheme(name){
+  const key=THEME_META[name]?name:'tanjiro';
+  activeTheme=key;
+  document.documentElement.dataset.theme=key;
+  const meta=THEME_META[key];
+  const mc=document.querySelector('meta[name="theme-color"]');
+  if(mc)mc.setAttribute('content',meta.bg);
+  document.body.style.backgroundColor=meta.bg;
+  const rt=document.getElementById('rankTag');
+  if(rt)rt.textContent=meta.badge;
+  document.querySelectorAll('.th-btn').forEach(b=>b.classList.toggle('on',b.dataset.th===key));
+  try{localStorage.setItem('dinofetch_theme',key);}catch(_e){}
+}
+document.querySelectorAll('.th-btn').forEach(b=>b.onclick=()=>applyTheme(b.dataset.th));
+try{applyTheme(localStorage.getItem('dinofetch_theme')||'tanjiro');}catch(_e){applyTheme('tanjiro');}
+
+let stopMotionFX=null;
 function initMotionFX(){
   const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if(reduced)return;
+  const isTouch=window.matchMedia&&window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  const isSmall=(window.innerWidth||0)<=768;
+  // Skip continuous canvas loop on mobile/touch WebViews so scrolling stays glitch-free
+  if(reduced||isTouch||isSmall||isAndroid)return;
 
-  // 1) Lightweight ambient Hinokami embers + Nichirin jade/wisteria sparks
   const canvas=document.getElementById('fxCanvas');
-  if(canvas&&canvas.getContext){
-    const ctx=canvas.getContext('2d');
-    let w=0, h=0, raf=null, running=true;
-    const COLORS=['rgba(245,159,0,','rgba(232,89,12,','rgba(201,42,42,','rgba(24,184,138,','rgba(167,139,250,'];
-    const particles=[];
-    const count=Math.min(34, Math.max(18, Math.floor((window.innerWidth||400)/18)));
+  if(!canvas||!canvas.getContext)return;
+  const ctx=canvas.getContext('2d');
+  let w=0, h=0, raf=null, running=true, lastFrame=0;
+  const particles=[];
+  const count=Math.min(12, Math.max(8, Math.floor((window.innerWidth||900)/90)));
 
-    function resize(){
-      const dpr=Math.min(window.devicePixelRatio||1, 1.5);
-      w=window.innerWidth||390; h=window.innerHeight||844;
-      canvas.width=Math.floor(w*dpr); canvas.height=Math.floor(h*dpr);
-      ctx.setTransform(dpr,0,0,dpr,0,0);
-    }
-    function makeParticle(randomY){
-      const isEmber=Math.random()<0.65;
-      return {
-        x:Math.random()*w,
-        y:randomY?Math.random()*h:(h+10+Math.random()*40),
-        r:isEmber?(1.2+Math.random()*2.4):(1.6+Math.random()*2.6),
-        vy:-(0.35+Math.random()*(isEmber?0.95:0.5)),
-        vx:(Math.random()-0.5)*0.45,
-        sway:Math.random()*Math.PI*2,
-        alpha:0.25+Math.random()*0.55,
-        col:isEmber?COLORS[Math.floor(Math.random()*3)]:COLORS[3+Math.floor(Math.random()*2)],
-        petal:!isEmber
-      };
-    }
-    resize();
-    for(let i=0;i<count;i++)particles.push(makeParticle(true));
-    window.addEventListener('resize',resize,{passive:true});
+  function resize(){
+    w=window.innerWidth||1200; h=window.innerHeight||800;
+    canvas.width=w; canvas.height=h;
+  }
+  function makeParticle(randomY){
+    return {
+      x:Math.random()*w,
+      y:randomY?Math.random()*h:(h+10+Math.random()*30),
+      r:1.4+Math.random()*1.8,
+      vy:-(0.45+Math.random()*0.65),
+      sway:Math.random()*Math.PI*2,
+      alpha:0.22+Math.random()*0.38,
+      ci:Math.floor(Math.random()*3),
+      petal:Math.random()<0.4
+    };
+  }
+  resize();
+  for(let i=0;i<count;i++)particles.push(makeParticle(true));
+  window.addEventListener('resize',resize,{passive:true});
 
-    function tick(){
-      if(!running)return;
+  function tick(ts){
+    if(!running)return;
+    if(!lastFrame||ts-lastFrame>=42){
+      lastFrame=ts||0;
       ctx.clearRect(0,0,w,h);
-      const boost=document.body.classList.contains('is-busy')?1.85:1.0;
+      const pal=(THEME_META[activeTheme]||THEME_META.tanjiro).colors;
+      const boost=document.body.classList.contains('is-busy')?1.6:1.0;
       for(let i=0;i<particles.length;i++){
         const p=particles[i];
-        p.sway+=0.025*boost;
+        p.sway+=0.04*boost;
         p.y+=p.vy*boost;
-        p.x+=(p.vx+Math.sin(p.sway)*0.22)*boost;
-        if(p.y<-20||p.x<-20||p.x>w+20){
+        p.x+=Math.sin(p.sway)*0.3*boost;
+        if(p.y<-16||p.x<-16||p.x>w+16){
           particles[i]=makeParticle(false);
           continue;
         }
-        const a=p.alpha*(0.65+0.35*Math.sin(p.sway*1.6));
         ctx.beginPath();
         if(p.petal){
-          ctx.ellipse(p.x,p.y,p.r*1.5,p.r*0.7,p.sway*0.5,0,Math.PI*2);
+          ctx.ellipse(p.x,p.y,p.r*1.5,p.r*0.7,p.sway*0.4,0,Math.PI*2);
         }else{
           ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
         }
-        ctx.fillStyle=p.col+a.toFixed(3)+')';
+        ctx.fillStyle=pal[p.ci]+p.alpha.toFixed(2)+')';
         ctx.fill();
       }
+    }
+    raf=requestAnimationFrame(tick);
+  }
+  raf=requestAnimationFrame(tick);
+  stopMotionFX=()=>{
+    running=false;
+    if(raf){cancelAnimationFrame(raf);raf=null;}
+    window.removeEventListener('resize',resize);
+    ctx.clearRect(0,0,w,h);
+  };
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='hidden'){
+      running=false;
+      if(raf){cancelAnimationFrame(raf);raf=null;}
+    }else if(!running&&stopMotionFX){
+      running=true;
+      lastFrame=0;
       raf=requestAnimationFrame(tick);
     }
-    tick();
-    document.addEventListener('visibilitychange',()=>{
-      if(document.visibilityState==='hidden'){
-        running=false;
-        if(raf){cancelAnimationFrame(raf);raf=null;}
-      }else if(!running){
-        running=true;
-        tick();
-      }
-    });
-  }
-
-  // 2) Subtle pointer-reactive 3D tilt on hero card (desktop / fine pointer only)
-  const hero=document.querySelector('.sec.hero');
-  if(hero&&window.matchMedia&&window.matchMedia('(pointer: fine)').matches){
-    hero.addEventListener('pointermove',(ev)=>{
-      const rect=hero.getBoundingClientRect();
-      const px=(ev.clientX-rect.left)/rect.width-0.5;
-      const py=(ev.clientY-rect.top)/rect.height-0.5;
-      hero.style.transform='perspective(950px) rotateY('+(px*3.2).toFixed(2)+'deg) rotateX('+(-py*2.4).toFixed(2)+'deg)';
-    });
-    hero.addEventListener('pointerleave',()=>{
-      hero.style.transform='perspective(950px) rotateY(0deg) rotateX(0deg)';
-    });
-  }
+  });
 }
 
 document.getElementById('refresh').onclick=loadLib;

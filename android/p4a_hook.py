@@ -18,13 +18,58 @@ _CUSTOM_LOAD_HTML = """<!DOCTYPE html>
 <body style="background:#0b0e0d;color:#f6f1e7">
   <div class="boot-wrap">
     <div class="card">
-      <div class="logo-ring">
-        <img class="logo" src="dinofetch-logo.png" alt="DinoFetch" onerror="this.style.display='none'">
+      <div class="stage" aria-hidden="true">
+        <div class="links-layer">
+          <!-- Trailing flying links chased/carried by the Dino -->
+          <svg class="link l1" viewBox="0 0 24 24" fill="none" stroke="#f0b429" stroke-width="2.4" stroke-linecap="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l2.5-2.5a5 5 0 0 0-7.07-7.07l-1.4 1.4"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-2.5 2.5a5 5 0 0 0 7.07 7.07l1.4-1.4"/>
+          </svg>
+          <svg class="link l2" viewBox="0 0 24 24" fill="none" stroke="#18b88a" stroke-width="2.4" stroke-linecap="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l2.5-2.5a5 5 0 0 0-7.07-7.07l-1.4 1.4"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-2.5 2.5a5 5 0 0 0 7.07 7.07l1.4-1.4"/>
+          </svg>
+          <svg class="link l3" viewBox="0 0 24 24" fill="none" stroke="#e8590c" stroke-width="2.4" stroke-linecap="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l2.5-2.5a5 5 0 0 0-7.07-7.07l-1.4 1.4"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-2.5 2.5a5 5 0 0 0 7.07 7.07l1.4-1.4"/>
+          </svg>
+        </div>
+
+        <div class="dino-layer">
+          <!-- Sprinting Dino carrying a glowing link in its jaw -->
+          <svg class="dino" viewBox="0 0 88 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g class="dino-body">
+              <!-- Tail -->
+              <path d="M12 36 L26 30 L28 40 L10 42 Z" fill="#18b88a"/>
+              <!-- Torso -->
+              <path d="M24 28 C26 20 38 18 46 22 L49 34 C48 42 36 45 26 42 Z" fill="#18b88a"/>
+              <path d="M32 28 C38 26 43 29 43 36 C39 39 33 40 30 37 Z" fill="#f6f1e7" opacity="0.22"/>
+              <!-- Dorsal spikes -->
+              <path d="M24 26 L21 20 L27 22 Z M30 21 L29 14 L34 19 Z M37 19 L38 12 L42 18 Z" fill="#f0b429"/>
+              <!-- Neck + Head -->
+              <path d="M40 22 L45 10 L62 10 C67 10 69 14 68 18 L60 19 L65 22 L52 24 L46 28 Z" fill="#18b88a"/>
+              <!-- Eye -->
+              <circle cx="56" cy="14.5" r="2.2" fill="#070a09"/>
+              <circle cx="56.7" cy="13.8" r="0.7" fill="#f6f1e7"/>
+              <!-- Tiny Arm -->
+              <path d="M47 30 L54 32 L53 35 L47 34 Z" fill="#10b981"/>
+              <!-- Glowing chain link clenched at the tip of the jaw -->
+              <g transform="translate(65 17) rotate(6)">
+                <rect x="0" y="0" width="10" height="5.5" rx="2.75" stroke="#f0b429" stroke-width="2" fill="#070a09"/>
+                <rect x="7" y="0" width="10" height="5.5" rx="2.75" stroke="#e8590c" stroke-width="2" fill="none"/>
+              </g>
+            </g>
+            <!-- Animated legs -->
+            <path class="leg leg-a" d="M30 41 L27 56 L34 56 L35 42 Z" fill="#10b981"/>
+            <path class="leg leg-b" d="M41 41 L44 56 L51 56 L47 41 Z" fill="#059669"/>
+          </svg>
+        </div>
+
+        <div class="ground"><div class="dashes"></div></div>
       </div>
-      <div class="prompt"><span class="led"></span><span>DINOFETCH</span> <b>CORPS v2.0.1</b></div>
-      <div class="sub">total concentration · awakening engine...</div>
-      <div class="track"><div class="fill"></div></div>
-      <div class="hint">sharpening nichirin blade</div>
+      <div class="prompt"><span class="led"></span><span>DINOFETCH</span> <b>v2.0.1</b></div>
+      <div class="sub">running after your links...</div>
+      <div class="hint">warming up local engine</div>
     </div>
   </div>
 </body>
@@ -35,30 +80,51 @@ _CUSTOM_LOAD_CSS = """*{box-sizing:border-box;margin:0;padding:0}
 html,body{
   height:100%;background:#0b0e0d;color:#f6f1e7;
   font-family:'Segoe UI',system-ui,Consolas,sans-serif;
-  background-image:
-    linear-gradient(45deg,rgba(24,184,138,.07) 25%,transparent 25%),
-    linear-gradient(-45deg,rgba(24,184,138,.07) 25%,transparent 25%),
-    linear-gradient(45deg,transparent 75%,rgba(24,184,138,.07) 75%),
-    linear-gradient(-45deg,transparent 75%,rgba(24,184,138,.07) 75%),
-    radial-gradient(circle at 50% 25%,rgba(201,42,42,.20),transparent 60%);
-  background-size:40px 40px,40px 40px,40px 40px,40px 40px,100% 100%;
-  background-position:0 0,0 20px,20px -20px,-20px 0,0 0;
+  overflow:hidden;
+  background-image:repeating-linear-gradient(45deg,rgba(24,184,138,.045) 0,rgba(24,184,138,.045) 2px,transparent 2px,transparent 28px);
 }
 .boot-wrap{
-  min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;
+  min-height:100%;display:flex;align-items:center;justify-content:center;padding:22px;
 }
 .card{
-  width:100%;max-width:340px;background:rgba(18,25,22,.96);
-  border:1px solid #23362e;border-top:3px solid #e8590c;border-radius:16px;padding:30px 22px;text-align:center;
-  box-shadow:0 20px 50px rgba(0,0,0,.6),0 0 36px rgba(24,184,138,.14);
+  width:100%;max-width:340px;background:#121916;
+  border:1px solid #23362e;border-top:3px solid #e8590c;border-radius:16px;
+  padding:26px 20px 24px;text-align:center;
+  box-shadow:0 4px 0 rgba(0,0,0,.35);
 }
-.logo-ring{
-  width:98px;height:98px;border-radius:22px;margin:0 auto 18px;padding:3px;
-  background:linear-gradient(135deg,#18b88a,#f0b429,#c92a2a);
-  box-shadow:0 0 26px rgba(24,184,138,.30);
+.stage{
+  position:relative;height:112px;width:100%;overflow:hidden;
+  background:#070a09;border:1px solid #23362e;border-radius:12px;
+  margin-bottom:18px;contain:layout style paint;
 }
-.logo{
-  width:100%;height:100%;border-radius:19px;display:block;background:#070a09;object-fit:cover;
+.links-layer{
+  position:absolute;inset:0;z-index:1;pointer-events:none;
+}
+.dino-layer{
+  position:absolute;inset:0;z-index:3;pointer-events:none;
+}
+.dino{
+  position:absolute;left:50%;bottom:10px;width:118px;height:86px;
+  margin-left:-62px;will-change:transform;
+  animation:dinoBob .38s ease-in-out infinite alternate;
+}
+.leg-a{transform-origin:32px 41px;will-change:transform;animation:strideA .38s ease-in-out infinite alternate}
+.leg-b{transform-origin:44px 41px;will-change:transform;animation:strideB .38s ease-in-out infinite alternate}
+.link{
+  position:absolute;left:0;width:20px;height:20px;opacity:.65;will-change:transform;
+  animation:flyLink 1.8s linear infinite;
+}
+.link.l1{top:14px;animation-delay:0s}
+.link.l2{top:34px;animation-delay:.6s}
+.link.l3{top:56px;animation-delay:1.2s}
+.ground{
+  position:absolute;left:0;right:0;bottom:14px;height:3px;overflow:hidden;
+  background:#23362e;z-index:2;
+}
+.dashes{
+  width:200%;height:100%;will-change:transform;
+  background:repeating-linear-gradient(90deg,#f0b429 0,#f0b429 14px,transparent 14px,transparent 30px);
+  animation:groundRun .55s linear infinite;
 }
 .prompt{
   display:flex;align-items:center;justify-content:center;gap:7px;
@@ -67,25 +133,30 @@ html,body{
 .prompt b{color:#f0b429}
 .led{
   width:8px;height:8px;border-radius:50%;background:#18b88a;
-  box-shadow:0 0 10px #18b88a;animation:pulse 1.2s infinite;
 }
-.sub{color:#94a39d;font-size:12px;margin-top:10px}
-.track{
-  margin:18px auto 10px;height:7px;width:100%;background:#070a09;
-  border:1px solid #23362e;border-radius:999px;overflow:hidden;
+.sub{color:#f6f1e7;font-size:12.5px;margin-top:8px;font-weight:600}
+.hint{color:#94a39d;font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;margin-top:6px}
+@keyframes dinoBob{
+  from{transform:translate3d(0,0,0)}
+  to{transform:translate3d(0,-4px,0)}
 }
-.fill{
-  height:100%;width:44%;border-radius:999px;
-  background:linear-gradient(90deg,#c92a2a,#e8590c,#f0b429,#18b88a);
-  animation:slide 1.1s ease-in-out infinite;
+@keyframes strideA{
+  from{transform:rotate(-20deg)}
+  to{transform:rotate(18deg)}
 }
-.hint{color:#f6f1e7;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;opacity:.85}
-@keyframes slide{
-  0%{transform:translateX(-110%)}
-  100%{transform:translateX(260%)}
+@keyframes strideB{
+  from{transform:rotate(18deg)}
+  to{transform:rotate(-20deg)}
 }
-@keyframes pulse{
-  50%{opacity:.3}
+@keyframes flyLink{
+  from{transform:translate3d(330px,0,0);opacity:0}
+  15%{opacity:.8}
+  85%{opacity:.8}
+  to{transform:translate3d(-36px,0,0);opacity:0}
+}
+@keyframes groundRun{
+  from{transform:translate3d(0,0,0)}
+  to{transform:translate3d(-30px,0,0)}
 }
 """
 

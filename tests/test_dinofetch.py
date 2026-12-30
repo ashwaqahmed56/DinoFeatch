@@ -672,6 +672,8 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     patched_java = java_file.read_text(encoding="utf-8")
     patched_strings = strings_file.read_text(encoding="utf-8")
     assert "DINOFETCH" in html
+    assert "class=\"dino\"" in html
+    assert "running after your links" in html
     assert "#0b0e0d" in css
     assert "#18b88a" in css
     assert "#f0b429" in css
@@ -1251,7 +1253,9 @@ def test_ui_footer_and_no_clutter():
     assert "#c92a2a" in html
     assert "Hashira Max" in html
     assert "2160p" in html
-    assert "bg-grid-3d" in html
+    assert 'data-theme="zenitsu"' in html
+    assert 'data-theme="nezuko"' in html
+    assert "scrollbar-width:none" in html
     assert "fxCanvas" in html
     assert "build #" not in html
     assert "notebox" not in html
