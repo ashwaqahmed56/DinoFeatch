@@ -62,7 +62,7 @@ def _start_foreground_service() -> bool:
             activity,
             "",
             "DinoFetch",
-            "Ready for background downloads",
+            "",
             "",
         )
         return True

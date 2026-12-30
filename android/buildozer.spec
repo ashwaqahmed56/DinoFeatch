@@ -16,7 +16,7 @@ source.dir = .
 source.include_exts = py,html,js,webmanifest,png,ico,svg,css,json
 
 # (str) Application versioning (method 1)
-version = 2.0
+version = 2.0.1
 
 # (int) Monotonic versionCode (overridden by CI run number so APKs update in-place)
 android.numeric_version = 100

@@ -39,7 +39,7 @@ from media_downloader import (
 )
 
 APP_NAME = "DinoFetch"
-VERSION = "2.0"
+VERSION = "2.0.1"
 PREFERRED_PORT = 5000
 MAX_FINISHED_JOBS = 100
 MAX_JOB_LOGS = 300
@@ -142,7 +142,7 @@ def pick_port(start: int = PREFERRED_PORT) -> int:
 
 FALLBACK_PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>dinofetch://v2.0</title>
+<title>dinofetch://v2.0.1</title>
 <style>:root{--bg:#04060c;--panel:#0a0f1a;--line:#1b2740;--grn:#00ff88;--cyn:#00e5ff;
 --txt:#c9d6e8;--dim:#5b6b87;--red:#ff3355}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -270,7 +270,7 @@ def _is_trusted_github_url(url: str) -> bool:
 
 def _fetch_remote_release_info() -> dict:
     ctx = _ssl_context()
-    headers = {"Accept": "application/json", "Cache-Control": "no-cache", "User-Agent": "DinoFetch/2.0"}
+    headers = {"Accept": "application/json", "Cache-Control": "no-cache", "User-Agent": "DinoFetch/2.0.1"}
     try:
         req = urllib.request.Request(GITHUB_VERSION_JSON_URL, headers=headers)
         with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
@@ -290,7 +290,7 @@ def _fetch_remote_release_info() -> dict:
     except Exception:
         pass
 
-    api_headers = {"Accept": "application/vnd.github+json", "User-Agent": "DinoFetch/2.0"}
+    api_headers = {"Accept": "application/vnd.github+json", "User-Agent": "DinoFetch/2.0.1"}
     req = urllib.request.Request(GITHUB_RELEASE_API, headers=api_headers)
     with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -299,8 +299,8 @@ def _fetch_remote_release_info() -> dict:
     if not apk_asset:
         raise RuntimeError("No APK asset found in latest release")
     return {
-        "tag": data.get("tag_name", "v2.0"),
-        "version": str(data.get("tag_name", "v2.0")).lstrip("v") or VERSION,
+        "tag": data.get("tag_name", "v2.0.1"),
+        "version": str(data.get("tag_name", "v2.0.1")).lstrip("v") or VERSION,
         "remote_code": 0,
         "name": apk_asset.get("name"),
         "size_mb": round((apk_asset.get("size") or 0) / 1024 / 1024, 2),
@@ -395,7 +395,10 @@ def api_update_download():
                     jobs[job_id]["filename"] = apk_name
             _append_log(job_id, f"Downloading update: {apk_name}")
 
-            req = urllib.request.Request(download_url, headers={"User-Agent": "DinoFetch/2.0"})
+            req = urllib.request.Request(
+                download_url,
+                headers={"User-Agent": "DinoFetch/2.0.1", "Accept-Encoding": "identity"},
+            )
             ctx = _ssl_context()
             with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
                 total = _parse_int(resp.headers.get("Content-Length"), 0)
@@ -408,18 +411,37 @@ def api_update_download():
                     dest_path = os.path.join(BASE_DIR, os.path.basename(apk_name))
 
                 downloaded = 0
+                t_start = time.monotonic()
+                last_ui_update = 0.0
+                last_bucket = -1
                 with open(dest_path, "wb") as out_fh:
                     while True:
-                        chunk = resp.read(65536)
+                        chunk = resp.read(524288)
                         if not chunk:
                             break
                         out_fh.write(chunk)
                         downloaded += len(chunk)
-                        if total > 0:
-                            pct = round(min(99.0, downloaded * 100.0 / total), 1)
+                        now = time.monotonic()
+                        if (now - last_ui_update) >= 0.2 or (total > 0 and downloaded >= total):
+                            last_ui_update = now
+                            elapsed = max(0.05, now - t_start)
+                            speed_mbps = (downloaded / 1048576) / elapsed
+                            dl_mb = downloaded / 1048576
+                            if total > 0:
+                                tot_mb = total / 1048576
+                                pct = round(min(99.0, downloaded * 100.0 / total), 1)
+                                detail = f"{dl_mb:.1f} / {tot_mb:.1f} MB · {speed_mbps:.1f} MB/s"
+                                bucket = int(pct // 25) * 25
+                                if bucket > last_bucket and bucket in (25, 50, 75):
+                                    last_bucket = bucket
+                                    _append_log(job_id, f"Update progress: {bucket}% ({detail})")
+                            else:
+                                pct = 0
+                                detail = f"{dl_mb:.1f} MB · {speed_mbps:.1f} MB/s"
                             with jobs_lock:
                                 if job_id in jobs:
                                     jobs[job_id]["progress"] = pct
+                                    jobs[job_id]["filename"] = detail
 
             result = {
                 "success": True,
@@ -430,6 +452,12 @@ def api_update_download():
             if is_android():
                 from android_storage import export_to_public_downloads, launch_apk_installer
 
+                with jobs_lock:
+                    if job_id in jobs:
+                        jobs[job_id]["status"] = "processing"
+                        jobs[job_id]["progress"] = 99.0
+                        jobs[job_id]["filename"] = "Saving APK to Downloads..."
+                _append_log(job_id, "Saving APK to Downloads...")
                 exp = export_to_public_downloads(dest_path, subdir="")
                 if not exp.get("exported"):
                     raise RuntimeError(exp.get("error") or "Failed to save APK to Downloads")

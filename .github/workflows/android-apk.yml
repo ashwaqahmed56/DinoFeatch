@@ -36,8 +36,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v2.0 2>$null || gh release create v2.0 --title "DinoFetch v2.0" --notes "Latest Windows desktop & Android APK release."
-          gh release upload v2.0 dist\DinoFetch.exe --clobber
+          gh release view v2.0.1 2>$null || gh release create v2.0.1 --title "DinoFetch v2.0.1" --notes "Latest Windows desktop & Android APK release."
+          gh release upload v2.0.1 dist\DinoFetch.exe --clobber
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
@@ -178,7 +178,7 @@ jobs:
           fi
           VERSION_CODE=$((100 + ${{ github.run_number }}))
           APK_SIZE=$(stat -c%s dist/DinoFetch-Android-arm64.apk)
-          printf '{"version":"2.0","version_code":%s,"apk_name":"DinoFetch-Android-arm64.apk","size":%s,"sha":"%s"}\n' \
+          printf '{"version":"2.0.1","version_code":%s,"apk_name":"DinoFetch-Android-arm64.apk","size":%s,"sha":"%s"}\n' \
             "$VERSION_CODE" "$APK_SIZE" "${{ github.sha }}" > dist/apk-version.json
           cat dist/apk-version.json
           ls -lh dist/DinoFetch-Android-arm64.apk
@@ -187,8 +187,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v2.0 >/dev/null 2>&1 || gh release create v2.0 --title "DinoFetch v2.0" --notes "Latest Windows desktop & Android APK release."
-          gh release upload v2.0 dist/DinoFetch-Android-arm64.apk dist/apk-version.json --clobber
+          gh release view v2.0.1 >/dev/null 2>&1 || gh release create v2.0.1 --title "DinoFetch v2.0.1" --notes "Latest Windows desktop & Android APK release."
+          gh release upload v2.0.1 dist/DinoFetch-Android-arm64.apk dist/apk-version.json --clobber
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

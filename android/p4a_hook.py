@@ -12,7 +12,7 @@ _CUSTOM_LOAD_HTML = """<!DOCTYPE html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
-  <title>DinoFetch v2.0</title>
+  <title>DinoFetch v2.0.1</title>
   <link href="_loading_style.css" rel="stylesheet" type="text/css">
 </head>
 <body style="background:#161618;color:#FFF3E6">

@@ -1,4 +1,4 @@
-# 🦖 DinoFetch v2.0
+# 🦖 DinoFetch v2.0.1
 
 Download **YouTube / Instagram / Facebook** playlists or single links as **Video (MP4)** or **Audio (MP3)**.
 Runs as an Android app (`.apk`), Windows desktop app (`.exe`), web/PWA server, or CLI.
@@ -11,7 +11,7 @@ Developed by **Ashwaq Ahmed**.
 
 Go to the [**Latest Releases page**](https://github.com/ashwaqahmed56/DinoFeatch/releases/latest):
 
-| File on Release `v2.0` | Who needs it | What to do |
+| File on Release `v2.0.1` | Who needs it | What to do |
 | --- | --- | --- |
 | **`DinoFetch-Android-arm64.apk`** | **Android phones** (`arm64`) | **Download & tap to install** on your phone. For later updates, just tap **`[check for updates]`** inside the app footer. |
 | **`DinoFetch.exe`** | **Windows PCs** | **Download & double-click** to open the desktop app (`downloads\` folder is created next to it). |
@@ -20,7 +20,7 @@ Go to the [**Latest Releases page**](https://github.com/ashwaqahmed56/DinoFeatch
 
 ### How new releases are added (automated)
 - You do **not** need to upload APK/EXE files to Releases by hand.
-- Every `git push` to `main` runs [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml), which automatically builds **`DinoFetch.exe`**, **`DinoFetch-Android-arm64.apk`**, and **`apk-version.json`** and overwrites them on Release `v2.0`.
+- Every `git push` to `main` runs [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml), which automatically builds **`DinoFetch.exe`**, **`DinoFetch-Android-arm64.apk`**, and **`apk-version.json`** and overwrites them on Release `v2.0.1`.
 - **Upgrading an old phone install:** Builds from commit `41e86c8` onward share [android/debug.keystore](android/debug.keystore), so updates install in-place without uninstalling. If you still have an older build from before that commit and Android says *"package conflicts with an existing package"*, uninstall DinoFetch once (Settings → Apps → DinoFetch → Uninstall) and install the latest `DinoFetch-Android-arm64.apk` from Releases.
 
 ---

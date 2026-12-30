@@ -296,7 +296,7 @@ _WAKELOCK_DEPTH_LOCK = threading.Lock()
 
 
 def _enter_wakelock() -> None:
-    """Reference-counted CPU wakelock so nested playlist item downloads keep CPU awake."""
+    """Reference-counted CPU wakelock & foreground notification for active downloads."""
     global _WAKELOCK_DEPTH
     if not is_android():
         return
@@ -304,9 +304,10 @@ def _enter_wakelock() -> None:
         _WAKELOCK_DEPTH += 1
         if _WAKELOCK_DEPTH == 1:
             try:
-                from android_storage import acquire_cpu_wakelock
+                from android_storage import acquire_cpu_wakelock, set_service_notification_visible
 
                 acquire_cpu_wakelock()
+                set_service_notification_visible(True, "Downloading...")
             except Exception:
                 pass
 
@@ -320,9 +321,10 @@ def _exit_wakelock() -> None:
             _WAKELOCK_DEPTH -= 1
         if _WAKELOCK_DEPTH == 0:
             try:
-                from android_storage import release_cpu_wakelock
+                from android_storage import release_cpu_wakelock, set_service_notification_visible
 
                 release_cpu_wakelock()
+                set_service_notification_visible(False)
             except Exception:
                 pass
 

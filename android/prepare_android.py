@@ -51,7 +51,7 @@ def _download(url: str, dest: str, retries: int = 3) -> None:
     for attempt in range(1, retries + 1):
         try:
             print(f"Downloading {os.path.basename(dest)} (attempt {attempt}/{retries})...")
-            req = urllib.request.Request(url, headers={"User-Agent": "DinoFetch-Build/2.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "DinoFetch-Build/2.0.1"})
             with urllib.request.urlopen(req, timeout=120) as resp, open(dest, "wb") as fh:
                 shutil.copyfileobj(resp, fh)
             if os.path.getsize(dest) == 0:
@@ -141,7 +141,7 @@ def stage(
     with open(os.path.join(out_dir, "build_info.json"), "w", encoding="utf-8") as fh:
         json.dump(
             {
-                "version": "2.0",
+                "version": "2.0.1",
                 "version_code": int(version_code or 100),
             },
             fh,

@@ -232,7 +232,7 @@ def test_web_app_routes_and_safety(tmp_path):
 
         info = client.get("/api/info")
         assert info.status_code == 200
-        assert info.get_json()["version"] == "2.0"
+        assert info.get_json()["version"] == "2.0.1"
 
         bad_json = client.post("/api/download", data="not-json", content_type="application/json")
         assert bad_json.status_code == 400
@@ -373,6 +373,40 @@ def test_android_mediastore_export_api29_and_legacy(tmp_path):
     assert res["location"] == "Download/DinoFetch/instagram/clip.mp4"
     assert bytes(written) == src.read_bytes()
     assert resolver.updates[-1]["is_pending"] == 0
+
+    # Verify fast native FileUtils.copy path on Android 10+ (avoids pyjnius byte-array churn)
+    native_copied = {"called": False, "closed": False}
+
+    class FakeFIS:
+        def __init__(self, path):
+            self.path = path
+
+        def close(self):
+            native_copied["closed"] = True
+
+    class FakeFileUtils:
+        @staticmethod
+        def copy(in_s, out_s):
+            native_copied["called"] = True
+            with open(in_s.path, "rb") as fh:
+                out_s.write(fh.read())
+
+    def autoclass_native(name):
+        if name == "java.io.FileInputStream":
+            return FakeFIS
+        if name == "android.os.FileUtils":
+            return FakeFileUtils
+        return autoclass(name)
+
+    written.clear()
+    fake_jnius_native = types.SimpleNamespace(autoclass=autoclass_native, cast=lambda _t, obj: obj)
+    with mock.patch.dict(os.environ, {"ANDROID_ARGUMENT": str(tmp_path)}), \
+         mock.patch.dict(sys.modules, {"jnius": fake_jnius_native}):
+        res_native = android_storage.export_to_public_downloads(str(src), "youtube")
+    assert res_native["exported"] is True
+    assert native_copied["called"] is True
+    assert native_copied["closed"] is True
+    assert bytes(written) == src.read_bytes()
 
     # Also verify legacy Android 7-9 (API < 29) export
     def autoclass_legacy(name):
@@ -1100,14 +1134,14 @@ def test_check_update_ssl_and_download_install(tmp_path):
 
     client = flask_module.app.test_client()
     meta_newer = json.dumps({
-        "version": "2.0",
+        "version": "2.0.1",
         "version_code": 99,
         "apk_name": "DinoFetch-Android-arm64.apk",
         "size": 1024 * 1024,
-        "download_url": "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/DinoFetch-Android-arm64.apk",
+        "download_url": "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0.1/DinoFetch-Android-arm64.apk",
     }).encode("utf-8")
 
-    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0", "version_code": 10}), \
+    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0.1", "version_code": 10}), \
          mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_newer)) as m_open:
         r = client.get("/api/check-update")
         assert r.status_code == 200
@@ -1117,8 +1151,8 @@ def test_check_update_ssl_and_download_install(tmp_path):
         assert d["local_code"] == 10
         assert "context" in m_open.call_args.kwargs
 
-    meta_same = json.dumps({"version": "2.0", "version_code": 10}).encode("utf-8")
-    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0", "version_code": 10}), \
+    meta_same = json.dumps({"version": "2.0.1", "version_code": 10}).encode("utf-8")
+    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0.1", "version_code": 10}), \
          mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_same)):
         r = client.get("/api/check-update")
         assert r.status_code == 200
@@ -1127,7 +1161,7 @@ def test_check_update_ssl_and_download_install(tmp_path):
         assert "Latest version" in d_same["message"]
         assert "up to date" in d_same["message"]
 
-    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0", "version_code": 0}), \
+    with mock.patch.dict(flask_module.BUILD_INFO, {"version": "2.0.1", "version_code": 0}), \
          mock.patch("app.is_android", return_value=False), \
          mock.patch("app.urllib.request.urlopen", return_value=FakeResp(meta_newer)):
         r = client.get("/api/check-update")
@@ -1156,7 +1190,7 @@ def test_check_update_ssl_and_download_install(tmp_path):
          mock.patch("android_storage.launch_apk_installer", return_value={"launched": True}) as m_inst:
         dl = client.post(
             "/api/update/download",
-            json={"download_url": "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0/DinoFetch-Android-arm64.apk"},
+            json={"download_url": "https://github.com/ashwaqahmed56/DinoFeatch/releases/download/v2.0.1/DinoFetch-Android-arm64.apk"},
         )
         assert dl.status_code == 200
         job_id = dl.get_json()["job_id"]
@@ -1432,3 +1466,82 @@ def test_photo_carousel_and_auto_fallback(tmp_path):
         while time.time() < deadline and not m_dl.called:
             time.sleep(0.02)
         assert m_dl.call_args.kwargs["mode"] == "photo"
+
+
+def test_service_notification_hidden_when_idle():
+    calls = []
+
+    class FakeService:
+        def stopForeground(self, arg):
+            calls.append(("stopForeground", arg))
+
+        def startForeground(self, svc_id, notif, fg_type=None):
+            calls.append(("startForeground", svc_id, fg_type))
+
+        def getApplicationContext(self):
+            return types.SimpleNamespace(getApplicationInfo=lambda: types.SimpleNamespace(icon=1))
+
+        def getServiceId(self):
+            return 2
+
+        def getSystemService(self, _name):
+            return types.SimpleNamespace(createNotificationChannel=lambda _c: None)
+
+    class FakeBuilder:
+        def __init__(self, *_a):
+            pass
+
+        def setContentTitle(self, _v):
+            return self
+
+        def setContentText(self, _v):
+            return self
+
+        def setContentIntent(self, _v):
+            return self
+
+        def setSmallIcon(self, _v):
+            return self
+
+        def setOngoing(self, _v):
+            return self
+
+        def build(self):
+            return object()
+
+    class FakeChannel:
+        def __init__(self, *_a):
+            pass
+
+        def setLockscreenVisibility(self, _v):
+            pass
+
+    svc = FakeService()
+
+    def autoclass(name):
+        mapping = {
+            "org.kivy.android.PythonService": types.SimpleNamespace(mService=svc),
+            "android.os.Build$VERSION": types.SimpleNamespace(SDK_INT=34),
+            "android.app.Service": types.SimpleNamespace(STOP_FOREGROUND_REMOVE=1),
+            "android.content.Context": types.SimpleNamespace(NOTIFICATION_SERVICE="notification"),
+            "android.content.Intent": lambda *_a: object(),
+            "android.app.PendingIntent": types.SimpleNamespace(
+                FLAG_UPDATE_CURRENT=1,
+                FLAG_IMMUTABLE=2,
+                getActivity=lambda *_a: object(),
+            ),
+            "android.app.Notification$Builder": FakeBuilder,
+            "org.kivy.android.PythonActivity": object,
+            "android.app.NotificationManager": types.SimpleNamespace(IMPORTANCE_LOW=2),
+            "android.app.NotificationChannel": FakeChannel,
+            "android.app.Notification": types.SimpleNamespace(VISIBILITY_PRIVATE=0),
+            "android.content.pm.ServiceInfo": types.SimpleNamespace(FOREGROUND_SERVICE_TYPE_DATA_SYNC=1),
+        }
+        return mapping[name]
+
+    fake_jnius = types.SimpleNamespace(autoclass=autoclass)
+    with mock.patch.dict(os.environ, {"ANDROID_ARGUMENT": "/tmp/app"}), \
+         mock.patch.dict(sys.modules, {"jnius": fake_jnius}):
+        assert android_storage.set_service_notification_visible(False) is True
+        assert android_storage.set_service_notification_visible(True, "Downloading...") is True
+    assert calls == [("stopForeground", 1), ("startForeground", 2, 1)]

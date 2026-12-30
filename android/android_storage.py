@@ -21,7 +21,7 @@ _MIME_TYPES = {
     ".zip": "application/zip",
     ".apk": "application/vnd.android.package-archive",
 }
-_CHUNK_SIZE = 64 * 1024
+_CHUNK_SIZE = 1024 * 1024
 _PICK_REQUEST_CODE = 42091
 _MAX_COOKIE_BYTES = 2 * 1024 * 1024
 _PICK_LOCK = threading.Lock()
@@ -163,6 +163,84 @@ def release_cpu_wakelock() -> None:
             _CPU_WAKELOCK = None
 
 
+def set_service_notification_visible(active: bool, text: str = "Downloading...") -> bool:
+    """
+    Hide the persistent Android service notification when idle (STOP_FOREGROUND_REMOVE)
+    and re-promote it quietly only while a download is actively running so Android does
+    not kill large background playlist downloads.
+    """
+    if not is_android():
+        return False
+    try:
+        from jnius import autoclass  # type: ignore[import-not-found]
+
+        PythonService = autoclass("org.kivy.android.PythonService")
+        svc = PythonService.mService
+        if svc is None:
+            return False
+
+        VERSION = autoclass("android.os.Build$VERSION")
+        Service = autoclass("android.app.Service")
+        if not active:
+            if VERSION.SDK_INT >= 24:
+                svc.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            else:
+                svc.stopForeground(True)
+            return True
+
+        Context = autoclass("android.content.Context")
+        Intent = autoclass("android.content.Intent")
+        PendingIntent = autoclass("android.app.PendingIntent")
+        Notification_Builder = autoclass("android.app.Notification$Builder")
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+
+        ctx = svc.getApplicationContext()
+        try:
+            svc_id = int(svc.getServiceId())
+        except Exception:
+            svc_id = 1
+        channel_id = "dinofetch_downloads"
+
+        if VERSION.SDK_INT >= 26:
+            NotificationManager = autoclass("android.app.NotificationManager")
+            NotificationChannel = autoclass("android.app.NotificationChannel")
+            Notification = autoclass("android.app.Notification")
+            mgr = svc.getSystemService(Context.NOTIFICATION_SERVICE)
+            if mgr is not None:
+                chan = NotificationChannel(
+                    channel_id,
+                    "Downloads",
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+                chan.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE)
+                mgr.createNotificationChannel(chan)
+            builder = Notification_Builder(ctx, channel_id)
+        else:
+            builder = Notification_Builder(ctx)
+
+        intent = Intent(ctx, PythonActivity)
+        flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if VERSION.SDK_INT >= 23:
+            flags |= PendingIntent.FLAG_IMMUTABLE
+        p_intent = PendingIntent.getActivity(ctx, 0, intent, flags)
+
+        builder.setContentTitle("DinoFetch")
+        builder.setContentText(text)
+        builder.setContentIntent(p_intent)
+        builder.setSmallIcon(ctx.getApplicationInfo().icon)
+        builder.setOngoing(True)
+        notif = builder.build()
+
+        if VERSION.SDK_INT >= 29:
+            ServiceInfo = autoclass("android.content.pm.ServiceInfo")
+            svc.startForeground(svc_id, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else:
+            svc.startForeground(svc_id, notif)
+        return True
+    except Exception:
+        return False
+
+
 def _mime_for(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
     return _MIME_TYPES.get(ext, "application/octet-stream")
@@ -223,12 +301,26 @@ def export_to_public_downloads(source_path: str, platform: str = "youtube", subd
                 if out_stream is None:
                     raise RuntimeError("Could not open MediaStore output stream")
                 try:
-                    with open(source_path, "rb") as src:
-                        while True:
-                            chunk = src.read(_CHUNK_SIZE)
-                            if not chunk:
-                                break
-                            out_stream.write(chunk)
+                    copied_natively = False
+                    try:
+                        FileInputStream = autoclass("java.io.FileInputStream")
+                        FileUtils = autoclass("android.os.FileUtils")
+                        in_stream = FileInputStream(source_path)
+                    except Exception:
+                        in_stream = None
+                    if in_stream is not None:
+                        try:
+                            FileUtils.copy(in_stream, out_stream)
+                            copied_natively = True
+                        finally:
+                            in_stream.close()
+                    if not copied_natively:
+                        with open(source_path, "rb") as src:
+                            while True:
+                                chunk = src.read(_CHUNK_SIZE)
+                                if not chunk:
+                                    break
+                                out_stream.write(chunk)
                     out_stream.flush()
                 finally:
                     out_stream.close()

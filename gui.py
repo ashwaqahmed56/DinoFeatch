@@ -21,7 +21,7 @@ from media_downloader import (BASE_DIR, FFMPEG_EXE, PLATFORM_FOLDERS,
                               save_cookies_text)
 
 APP_NAME = "DinoFetch"
-VERSION = "2.0"
+VERSION = "2.0.1"
 
 
 def _enable_dpi_awareness():

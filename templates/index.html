@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-<title>dinofetch://v2.0 — media.fetch()</title>
+<title>dinofetch://v2.0.1 — media.fetch()</title>
 <meta name="theme-color" content="#161618">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
@@ -163,7 +163,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
 <body style="background:#161618;color:#FFF3E6">
 <header class="topbar" id="topbar">
   <div class="boot">
-    <div class="row1"><img class="brand-ico" src="/static/icons/icon-transparent.png" alt="" onerror="this.style.display='none'"><span class="led"></span><span class="ps1">root@dinofetch:~$</span><span class="cmd">./dinofetch --v2.0</span></div>
+    <div class="row1"><img class="brand-ico" src="/static/icons/icon-transparent.png" alt="" onerror="this.style.display='none'"><span class="led"></span><span class="ps1">root@dinofetch:~$</span><span class="cmd">./dinofetch --v2.0.1</span></div>
     <div class="ver" id="sysinfo">ffmpeg <b>yes</b> · out <b>mp4|mp3|jpg</b> · status <b style="color:var(--grn)">ONLINE</b></div>
   </div>
 </header>
@@ -264,7 +264,7 @@ footer .cur{display:inline-block;width:7px;height:12px;background:var(--grn);ver
   </div>
 
   <footer>
-    DinoFetch v2.0 · Developed by Ashwaq Ahmed <span class="cur"></span><br>
+    DinoFetch v2.0.1 · Developed by Ashwaq Ahmed <span class="cur"></span><br>
     <button type="button" class="upd-btn" id="chkUpdate">[check for updates]</button>
     <div class="upd-out" id="updOut"></div>
   </footer>
@@ -874,7 +874,7 @@ chkUpdateBtn.onclick=async()=>{
     }
     if(d.update_available===false){
       out.style.color='var(--grn)';
-      out.textContent=d.message||('Latest version — up to date (v'+(d.local_version||d.version||'2.0')+')');
+      out.textContent=d.message||('Latest version — up to date (v'+(d.local_version||d.version||'2.0.1')+')');
       addLog(out.textContent,'ok');
       chkUpdateBtn.disabled=false;
       return;
@@ -909,7 +909,12 @@ chkUpdateBtn.onclick=async()=>{
           updOffset=sj.log_count||updOffset+sj.logs.length;
         }
         if(sj.status==='downloading'||sj.status==='starting'){
-          out.textContent='Downloading update... '+(sj.progress||0)+'%';
+          const extra=sj.filename&&sj.filename.includes('MB')?(' ('+sj.filename+')'):'';
+          out.textContent='Downloading update... '+(sj.progress||0)+'%'+extra;
+          return;
+        }
+        if(sj.status==='processing'){
+          out.textContent=sj.filename||'Saving update to Downloads...';
           return;
         }
         clearInterval(updTimer);
