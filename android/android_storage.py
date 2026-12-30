@@ -537,3 +537,38 @@ def pick_cookies_file_via_picker(timeout: float = 120.0) -> dict:
         return {"picked": False, "error": str(exc)}
     finally:
         _PICK_LOCK.release()
+
+
+def save_theme_pref(theme: str) -> bool:
+    """Persist last selected UI theme in Android SharedPreferences for the splash loader."""
+    clean = (theme or "").strip().lower()
+    if clean not in ("tanjiro", "zenitsu", "nezuko", "inosuke"):
+        return False
+    if not is_android():
+        return False
+    try:
+        ctx = _get_context()
+        if ctx is None:
+            return False
+        prefs = ctx.getSharedPreferences("dinofetch_prefs", 0)
+        editor = prefs.edit()
+        editor.putString("theme", clean)
+        editor.apply()
+        return True
+    except Exception:
+        return False
+
+
+def load_theme_pref(default: str = "tanjiro") -> str:
+    """Read last selected UI theme from Android SharedPreferences."""
+    if not is_android():
+        return default
+    try:
+        ctx = _get_context()
+        if ctx is None:
+            return default
+        prefs = ctx.getSharedPreferences("dinofetch_prefs", 0)
+        val = str(prefs.getString("theme", default) or default).strip().lower()
+        return val if val in ("tanjiro", "zenitsu", "nezuko", "inosuke") else default
+    except Exception:
+        return default

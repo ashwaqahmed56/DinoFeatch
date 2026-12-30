@@ -646,6 +646,7 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
         "            mLayout.addView(mWebView);\n"
         "\n"
         "            setContentView(mLayout);\n"
+        "            mWebView.loadUrl(\"file:///android_asset/_load.html\");\n"
         "    }\n"
         "}\n",
         encoding="utf-8",
@@ -672,11 +673,18 @@ def test_p4a_hook_writes_custom_loader(tmp_path):
     patched_java = java_file.read_text(encoding="utf-8")
     patched_strings = strings_file.read_text(encoding="utf-8")
     assert "DINOFETCH" in html
-    assert "class=\"dino\"" in html
-    assert "running after your links" in html
+    assert 'data-char="tanjiro"' in html
+    assert 'data-char="zenitsu"' in html
+    assert 'data-char="nezuko"' in html
+    assert 'data-char="inosuke"' in html
+    assert "Beast Breathing" in html
+    assert "DINOFETCH_THEME_SPLASH_V1" in patched_java
+    assert 'getSharedPreferences("dinofetch_prefs", 0)' in patched_java
+    assert ' + "#" + dfTheme' in patched_java
     assert "#0b0e0d" in css
     assert "#18b88a" in css
     assert "#f0b429" in css
+    assert "#38bdf8" in css
     assert patched_strings.count('name="dinofetch_bg"') == 1
     assert "#0b0e0d" in patched_strings
     assert 'windowTranslucentNavigation">false<' in patched_strings
@@ -1255,6 +1263,8 @@ def test_ui_footer_and_no_clutter():
     assert "2160p" in html
     assert 'data-theme="zenitsu"' in html
     assert 'data-theme="nezuko"' in html
+    assert 'data-theme="inosuke"' in html
+    assert "/api/theme" in html
     assert "scrollbar-width:none" in html
     assert "fxCanvas" in html
     assert "build #" not in html
@@ -1262,6 +1272,24 @@ def test_ui_footer_and_no_clutter():
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.svg"))
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon.ico"))
     assert os.path.isfile(os.path.join(ROOT, "static", "icons", "icon-transparent.png"))
+
+
+def test_theme_api_and_persistence(tmp_path, monkeypatch):
+    import app as dinofetch_app
+
+    theme_file = tmp_path / ".dinofetch_theme"
+    monkeypatch.setattr(dinofetch_app, "_theme_file_path", lambda: str(theme_file))
+    client = dinofetch_app.app.test_client()
+
+    r_bad = client.post("/api/theme", json={"theme": "muzan"})
+    assert r_bad.status_code == 400
+
+    for t in ("tanjiro", "zenitsu", "nezuko", "inosuke"):
+        r_set = client.post("/api/theme", json={"theme": t})
+        assert r_set.status_code == 200
+        assert r_set.get_json() == {"ok": True, "theme": t}
+        assert client.get("/api/theme").get_json()["theme"] == t
+        assert client.get("/api/info").get_json()["theme"] == t
 
 
 def test_video_quality_selection_and_highest_default(tmp_path):

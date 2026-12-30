@@ -44,6 +44,7 @@ PREFERRED_PORT = 5000
 MAX_FINISHED_JOBS = 100
 MAX_JOB_LOGS = 300
 ALLOWED_DESKTOP_BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "vivaldi")
+ALLOWED_THEMES = ("tanjiro", "zenitsu", "nezuko", "inosuke")
 GITHUB_RELEASE_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/latest"
 GITHUB_VERSION_JSON_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/latest/download/apk-version.json"
 GITHUB_APK_FALLBACK_URL = "https://github.com/ashwaqahmed56/DinoFeatch/releases/latest/download/DinoFetch-Android-arm64.apk"
@@ -311,6 +312,50 @@ def _fetch_remote_release_info() -> dict:
     }
 
 
+def _theme_file_path() -> str:
+    return os.path.join(BASE_DIR, ".dinofetch_theme")
+
+
+def _get_saved_theme() -> str:
+    if is_android():
+        try:
+            import android_storage
+
+            val = android_storage.load_theme_pref("")
+            if val in ALLOWED_THEMES:
+                return val
+        except Exception:
+            pass
+    try:
+        with open(_theme_file_path(), "r", encoding="utf-8") as fh:
+            val = fh.read().strip().lower()
+            if val in ALLOWED_THEMES:
+                return val
+    except Exception:
+        pass
+    return "tanjiro"
+
+
+def _save_theme(theme: str) -> str:
+    clean = (theme or "").strip().lower()
+    if clean not in ALLOWED_THEMES:
+        clean = "tanjiro"
+    try:
+        os.makedirs(BASE_DIR, exist_ok=True)
+        with open(_theme_file_path(), "w", encoding="utf-8") as fh:
+            fh.write(clean)
+    except Exception:
+        pass
+    if is_android():
+        try:
+            import android_storage
+
+            android_storage.save_theme_pref(clean)
+        except Exception:
+            pass
+    return clean
+
+
 @app.route("/api/info")
 def api_info():
     android = is_android()
@@ -322,7 +367,20 @@ def api_info():
         "ffmpeg": bool(FFMPEG_EXE),
         "save_location": "Download/DinoFetch" if android else BASE_DIR,
         "diagnostics": list(ANDROID_DIAGNOSTICS),
+        "theme": _get_saved_theme(),
     })
+
+
+@app.route("/api/theme", methods=["GET", "POST"])
+def api_theme():
+    if request.method == "GET":
+        return jsonify({"ok": True, "theme": _get_saved_theme()})
+    data = request.get_json(silent=True) or {}
+    raw = str(data.get("theme") or "").strip().lower()
+    if raw not in ALLOWED_THEMES:
+        return jsonify({"ok": False, "error": "Invalid theme"}), 400
+    saved = _save_theme(raw)
+    return jsonify({"ok": True, "theme": saved})
 
 
 @app.route("/api/check-update")

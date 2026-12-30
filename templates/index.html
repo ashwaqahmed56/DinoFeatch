@@ -95,6 +95,32 @@ html[data-theme="nezuko"]{
   --dim:#c2a4b4;
   --red:#ff7b8b;
 }
+html[data-theme="inosuke"]{
+  --bg:#0a0f16;
+  --panel:#111a24;
+  --panel2:#182433;
+  --well:#060a10;
+  --line:#273b52;
+  --line-hi:#385473;
+  --jade:#38bdf8;
+  --jade-dark:#0369a1;
+  --jade-soft:rgba(56,189,248,.15);
+  --jade-glow:rgba(56,189,248,.28);
+  --crimson:#0284c7;
+  --flame:#0ea5e9;
+  --gold:#e6b17e;
+  --gold-soft:rgba(230,177,126,.14);
+  --cta-lip:#0c4a6e;
+  --cta-grad:linear-gradient(125deg,#0369a1 0%,#0ea5e9 52%,#7dd3fc 100%);
+  --active-grad:linear-gradient(135deg,#38bdf8,#7dd3fc);
+  --active-ink:#06121f;
+  --pattern-col:rgba(56,189,248,.055);
+  --aura-top:rgba(56,189,248,.18);
+  --aura-side:rgba(230,177,126,.10);
+  --txt:#f0f7ff;
+  --dim:#9cb1c7;
+  --red:#ff7b7b;
+}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg)}
 /* Hide scrollbars cleanly across browser & Android WebView */
@@ -127,6 +153,11 @@ html[data-theme="nezuko"] body{
   background-image:
     repeating-linear-gradient(60deg, transparent 0, transparent 26px, var(--pattern-col) 26px, var(--pattern-col) 27px),
     repeating-linear-gradient(-60deg, transparent 0, transparent 26px, var(--pattern-col) 26px, var(--pattern-col) 27px);
+}
+html[data-theme="inosuke"] body{
+  background-image:
+    repeating-linear-gradient(155deg, transparent 0, transparent 22px, var(--pattern-col) 22px, var(--pattern-col) 24px),
+    repeating-linear-gradient(155deg, transparent 0, transparent 54px, rgba(230,177,126,.045) 54px, rgba(230,177,126,.045) 56px);
 }
 
 /* Desktop-only ambient layer (disabled on mobile/touch to prevent WebView scroll glitch) */
@@ -165,18 +196,19 @@ html[data-theme="nezuko"] body{
   box-shadow:0 3px 10px rgba(0,0,0,.42);
   display:flex;align-items:center;justify-content:center;
 }
-/* Compact 3-theme pills */
-.theme-sw{display:flex;gap:5px;align-items:center}
+/* Compact 4-theme pills */
+.theme-sw{display:flex;gap:4px;align-items:center;flex-shrink:0}
 .th-btn{
-  font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.2px;
-  padding:3px 7px;border-radius:999px;cursor:pointer;
+  font-family:var(--mono);font-size:8.8px;font-weight:700;letter-spacing:.1px;
+  padding:3px 6px;border-radius:999px;cursor:pointer;white-space:nowrap;
   background:var(--well);color:var(--dim);border:1px solid var(--line);
-  transition:border-color .15s,color .15s,background .15s;
+  transition:border-color .15s,color .15s,background-color .15s;
 }
 .th-btn.on{color:var(--active-ink);background:var(--active-grad);border-color:transparent}
 .th-btn[data-th="tanjiro"].on{color:#052e16}
 .th-btn[data-th="zenitsu"].on{color:#0c0b12}
 .th-btn[data-th="nezuko"].on{color:#052e16}
+.th-btn[data-th="inosuke"].on{color:#06121f}
 .brand-ico{width:100%;height:100%;border-radius:8px;background:var(--well);display:block;object-fit:cover}
 .brand-meta{min-width:0}
 .brand-title{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
@@ -434,7 +466,7 @@ textarea.in{min-height:84px;resize:vertical;font-size:11.5px;line-height:1.45}
   display:flex;align-items:center;justify-content:center;gap:8px;
   transition:transform .08s, filter .12s;
 }
-html[data-theme="zenitsu"] .exec{color:#1b1202;text-shadow:none}
+html[data-theme="zenitsu"] .exec, html[data-theme="inosuke"] .exec{color:#0c1118;text-shadow:none}
 @media (hover: hover) and (pointer: fine){
   .exec{box-shadow:0 4px 0 var(--cta-lip), 0 8px 18px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.28)}
   .exec::before{
@@ -618,11 +650,12 @@ footer .cur{
   <!-- HERO MISSION CONSOLE -->
   <div class="sec hero">
     <div class="sec-h">
-      <span class="sec-title"><span class="kanji">壱</span> Select Realm</span>
+      <span class="sec-title"><span class="kanji">壱</span> Realm</span>
       <div class="theme-sw" role="group" aria-label="Theme">
         <button type="button" class="th-btn on" data-th="tanjiro">Tanjiro</button>
         <button type="button" class="th-btn" data-th="zenitsu">Zenitsu</button>
         <button type="button" class="th-btn" data-th="nezuko">Nezuko</button>
+        <button type="button" class="th-btn" data-th="inosuke">Inosuke</button>
       </div>
     </div>
     <div class="sec-b">
@@ -1446,6 +1479,11 @@ async function init(){
       const info=await r.json();
       isAndroid=Boolean(info.android);
       if(isAndroid&&stopMotionFX){stopMotionFX();stopMotionFX=null;}
+      if(info.theme&&THEME_META[info.theme]){
+        let localSaved='';
+        try{localSaved=localStorage.getItem('dinofetch_theme')||'';}catch(_e){}
+        if(!localSaved)applyTheme(info.theme,false);
+      }
       btnPickCookies.style.display=isAndroid?'inline-block':'none';
       btnUploadCookies.style.display=isAndroid?'none':'inline-block';
 
@@ -1491,10 +1529,15 @@ const THEME_META={
     bg:'#120a10',
     badge:'爆血 v2.0.1',
     colors:['rgba(244,114,182,','rgba(225,29,72,','rgba(52,211,153,']
+  },
+  inosuke:{
+    bg:'#0a0f16',
+    badge:'獣の呼吸 v2.0.1',
+    colors:['rgba(56,189,248,','rgba(125,211,252,','rgba(230,177,126,']
   }
 };
 let activeTheme='tanjiro';
-function applyTheme(name){
+function applyTheme(name, persist){
   const key=THEME_META[name]?name:'tanjiro';
   activeTheme=key;
   document.documentElement.dataset.theme=key;
@@ -1506,9 +1549,24 @@ function applyTheme(name){
   if(rt)rt.textContent=meta.badge;
   document.querySelectorAll('.th-btn').forEach(b=>b.classList.toggle('on',b.dataset.th===key));
   try{localStorage.setItem('dinofetch_theme',key);}catch(_e){}
+  if(persist){
+    fetch('/api/theme',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({theme:key})
+    }).catch(()=>{});
+  }
 }
-document.querySelectorAll('.th-btn').forEach(b=>b.onclick=()=>applyTheme(b.dataset.th));
-try{applyTheme(localStorage.getItem('dinofetch_theme')||'tanjiro');}catch(_e){applyTheme('tanjiro');}
+document.querySelectorAll('.th-btn').forEach(b=>b.onclick=()=>applyTheme(b.dataset.th,true));
+try{
+  const initialTheme=localStorage.getItem('dinofetch_theme')||'tanjiro';
+  applyTheme(initialTheme,false);
+  fetch('/api/theme',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({theme:activeTheme})
+  }).catch(()=>{});
+}catch(_e){applyTheme('tanjiro',false);}
 
 let stopMotionFX=null;
 function initMotionFX(){
